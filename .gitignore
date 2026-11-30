@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Credentials and secrets
+*.pem
+*.key
+*.local.yaml
+*.local.yml
+secrets/
+kubeconfig
+kubeconfig.yaml
+
+# Local subscriber credentials
+5g-core/subscribers/private/
+ueransim/configs/private/
+
+# Build artifacts
+build/
+dist/
+*.o
+*.so
+*.ko
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# IDE
+.vscode/
+.idea/
+
+# Operating systems
+.DS_Store
+Thumbs.db
+
+# Virtual machine images
+*.iso
+*.vdi
+*.vmdk
+*.ova
