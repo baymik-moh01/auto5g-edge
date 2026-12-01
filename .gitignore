@@ -48,3 +48,33 @@ Thumbs.db
 *.vdi
 *.vmdk
 *.ova
+
+# Verified upstream free5GC demonstration certificates
+# Public laboratory fixtures only; never production credentials.
+!/5g-core/helm/free5gc/cert/af.pem
+!/5g-core/helm/free5gc/cert/amf.key
+!/5g-core/helm/free5gc/cert/amf.pem
+!/5g-core/helm/free5gc/cert/ausf.key
+!/5g-core/helm/free5gc/cert/ausf.pem
+!/5g-core/helm/free5gc/cert/chf.key
+!/5g-core/helm/free5gc/cert/chf.pem
+!/5g-core/helm/free5gc/cert/n3iwf.key
+!/5g-core/helm/free5gc/cert/n3iwf.pem
+!/5g-core/helm/free5gc/cert/nef.key
+!/5g-core/helm/free5gc/cert/nef.pem
+!/5g-core/helm/free5gc/cert/nrf.key
+!/5g-core/helm/free5gc/cert/nrf.pem
+!/5g-core/helm/free5gc/cert/nssf.key
+!/5g-core/helm/free5gc/cert/nssf.pem
+!/5g-core/helm/free5gc/cert/pcf.key
+!/5g-core/helm/free5gc/cert/pcf.pem
+!/5g-core/helm/free5gc/cert/root.key
+!/5g-core/helm/free5gc/cert/root.pem
+!/5g-core/helm/free5gc/cert/smf.key
+!/5g-core/helm/free5gc/cert/smf.pem
+!/5g-core/helm/free5gc/cert/tngf.key
+!/5g-core/helm/free5gc/cert/tngf.pem
+!/5g-core/helm/free5gc/cert/udm.key
+!/5g-core/helm/free5gc/cert/udm.pem
+!/5g-core/helm/free5gc/cert/udr.key
+!/5g-core/helm/free5gc/cert/udr.pem
