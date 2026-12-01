@@ -1,0 +1,14 @@
+[Unit]
+Description=Auto5G Edge Network Configuration
+After=network-online.target k3s.service
+Wants=network-online.target
+Requires=k3s.service
+PartOf=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/auto5g-network.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=k3s.service
