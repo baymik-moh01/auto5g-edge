@@ -15,11 +15,10 @@ Contrats : `contracts/network.md` (PLMN, tranches, DNN, pools). Ces fichiers son
 | PLMN / TAC | MCC 001, MNC 01, TAC 1 |
 | Telemetry | SST 1, SD 000001, DNN `auto5g-telemetry` (pool 10.61.0.0/16) |
 | Safety | SST 2, SD 000002, DNN `auto5g-safety` (pool 10.60.0.0/16) |
-| AMF | port 38412 (adresse a fournir par le Groupe 1) |
+| AMF | 192.168.56.10:31412 (proposition du Groupe 1) |
 | IP locales gNB | 192.168.56.20 (VM2, a verifier avec `ip -4 addr`) |
 
 ## A obtenir du Groupe 1
-- Adresse N2 de l'AMF.
 - SUPI de CAR-01 et CAR-02 (uniques), clef `key`, `op`, type OP ou OPC (en prive).
 - Version d'UERANSIM retenue. Les cles `useNamespace` et `nsNamePrefix` n'existent qu'a partir de la v3.3.0 : avec une version plus ancienne, supprimer ces deux lignes.
 - Information utile pour eux : le gNB annonce `gtpIp` (192.168.56.20) en N3. L'adresse de l'UPF n'est PAS dans la config du gNB, elle est donnee par le Core.
