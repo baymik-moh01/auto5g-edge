@@ -46,7 +46,7 @@ mongodb:
   extraDeploy: []
   persistence:
     enabled: true
-    size: 6Gi
+    size: 8Gi
     storageClass: local-path
 
 free5gc-upf:
