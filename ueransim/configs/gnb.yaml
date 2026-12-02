@@ -1,0 +1,26 @@
+# gNB UERANSIM - modele Auto5G Edge (contracts/network.md v1.0).
+# Les valeurs CHANGE_ME_* viennent du Groupe 1 : ne pas inventer.
+mcc: '001'
+mnc: '01'               # 2 chiffres, en chaine
+nci: '0x000000010'
+idLength: 32
+tac: 1
+
+# Adresses LOCALES du gNB (VM2). Verifier l'IP reelle de VM2 avec : ip -4 addr
+linkIp: 127.0.0.1       # liaison radio simulee gNB <-> UE (meme VM)
+ngapIp: 192.168.56.20   # N2 : IP locale utilisee pour parler a l'AMF
+gtpIp: 192.168.56.20    # N3 : IP locale que l'UPF doit pouvoir joindre
+
+# AMF : adresse N2 publiee par le Groupe 1 dans contracts/network.md
+amfConfigs:
+  - address: CHANGE_ME_AMF_N2_IP
+    port: 38412
+
+# Les deux tranches du contrat
+slices:
+  - sst: 0x1
+    sd: 0x000001        # Telemetry
+  - sst: 0x2
+    sd: 0x000002        # Safety
+
+ignoreStreamIds: true
