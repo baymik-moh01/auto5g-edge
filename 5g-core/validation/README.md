@@ -83,3 +83,52 @@ Their count is independent of the original
 This script is specifically designed for Baseline V1.
 Future slicing and QoS environments will require
 their own validation expectations.
+
+## Reusable CI validation script
+
+Phase 3 introduces a Bash wrapper that combines
+environment verification, Helm lint, rendering
+and Python validation.
+
+From the repository root:
+
+    ./5g-core/validation/validate-baseline.sh
+
+The script can also be executed from another
+working directory using its absolute path.
+
+Python dependencies are pinned in:
+
+    5g-core/validation/requirements.txt
+
+Tested environment:
+
+- Helm v3.19.0
+- Python 3.14.4
+- PyYAML 6.0.3
+
+The script creates a temporary rendered manifest
+with restrictive permissions and removes it
+automatically when execution exits.
+
+GitHub Actions executes the same script.
+
+Positive validation:
+
+- 48/48 checks passed.
+- Exit code 0.
+
+Negative validation:
+
+- MongoDB storage changed from 6Gi to 8Gi.
+- 47/48 checks passed.
+- Exit code 1.
+- GitHub Actions correctly reported failure.
+
+The original baseline configuration remains unchanged.
+
+Additional documentation:
+
+- docs/ci-pipeline.md
+- docs/ci-validation-results.md
+- docs/phase-3-reproduction-guide.md
