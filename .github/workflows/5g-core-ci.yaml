@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - '**'
+    paths:
+      - '5g-core/**'
+      - 'gitops/environments/baseline/**'
+      - '.github/workflows/5g-core-ci.yaml'
 
   pull_request:
     branches:
