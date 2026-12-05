@@ -14,7 +14,7 @@ gtpIp: 192.168.56.20    # N3 : IP locale que l'UPF doit pouvoir joindre
 # AMF : adresse N2 publiee par le Groupe 1 dans contracts/network.md
 amfConfigs:
   - address: 192.168.56.10  # proposé par le Groupe 1 (5g-core/configs/amf.md)
-    port: 38412   # NodePort SCTP de l'AMF
+    port: 31412   # NodePort SCTP de l'AMF
 
 # Les deux tranches du contrat
 slices:
