@@ -50,6 +50,12 @@ data:
       nrfUri: {{ $.Values.global.sbi.scheme }}://{{ $.Values.global.nrf.service.name }}:{{ $.Values.global.nrf.service.port }}
       nrfCertPem: cert/nrf.pem
 
+      {{- if .configuration.overrideSelection }}
+      nsiList:
+        {{- toYaml .configuration.nsiList | nindent 8 }}
+      amfSetList:
+        {{- toYaml .configuration.amfSetList | nindent 8 }}
+      {{- else }}
       nsiList:
         - snssai:
             sst: 1
@@ -150,6 +156,8 @@ data:
                 - sst: 1
                   sd: 1
                 - sst: 2
+
+      {{- end }}
 
       {{- .configuration.configuration | nindent 6 }}
 
