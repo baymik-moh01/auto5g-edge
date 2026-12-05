@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: free5gc
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: git@github.com:baymik-moh01/auto5g-edge.git
+    targetRevision: main
+    path: 5g-core/helm/free5gc
+
+    helm:
+      releaseName: free5gc
+      valueFiles:
+        - ../../../gitops/environments/baseline/values.yaml
+      ignoreMissingValueFiles: false
+      skipTests: true
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: free5gc
+
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+
+  revisionHistoryLimit: 5
