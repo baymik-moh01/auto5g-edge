@@ -223,3 +223,31 @@ It does not demonstrate:
 
 These tests belong to future deployment
 and integration phases.
+
+## CI optimization — Push path filtering
+
+Implemented on 5 December 2026 as Task 3.11.
+
+The original CI workflow executed on every branch push,
+regardless of the modified component.
+
+The optimized workflow uses the following push path filters:
+
+- `5g-core/**`
+- `gitops/environments/baseline/**`
+- `.github/workflows/5g-core-ci.yaml`
+
+Changes outside these paths no longer trigger the 5G Core
+CI through push events.
+
+Pull requests targeting main remain unfiltered.
+Manual workflow dispatch remains available.
+
+All six pipeline steps, security permissions, dependency
+versions and 48 baseline validation checks remain unchanged.
+
+Existing feature branches must integrate the updated
+workflow from main to benefit from this optimization.
+
+This section supersedes the original unfiltered push
+trigger strategy described earlier in this document.

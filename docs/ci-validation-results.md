@@ -193,3 +193,28 @@ tested invalid configuration is rejected.
 Automatic merge protection is not enforced.
 
 Runtime deployment has not been performed.
+
+## Task 3.11 — Path filtering validation
+
+Date: 5 December 2026
+
+Branch: feature/ci-path-filtering
+
+| Test | Commit | Observed result |
+|---|---|---|
+| Local workflow validation | Before commit | 7/7 passed |
+| Local baseline regression | Before commit | 48/48 passed |
+| Workflow modification | 6e4d61a | CI passed in 26 seconds |
+| Unrelated UERANSIM change | d897074 | No CI run observed |
+| Relevant 5G Core change | f6b361b | CI passed in 28 seconds |
+| Temporary file cleanup | 21bd815 | CI passed |
+| Pull request validation | PR #6 | Two successful checks |
+
+Both temporary test files were removed.
+
+The free5GC configuration and validation logic remain
+unchanged.
+
+The experiment confirms that unrelated push events
+can be excluded without removing systematic pull
+request validation.

@@ -291,3 +291,28 @@ branch when it is no longer needed.
 
 Argo CD installation and GitOps deployment
 of the validated free5GC baseline.
+
+## Task 3.11 — Optimized CI reproduction
+
+The original Phase 3 merge commit reproduces the
+historical unfiltered CI implementation.
+
+The optimized implementation introduces push path
+filtering through commit 6e4d61a.
+
+To reproduce the optimized behavior:
+
+1. Use a dedicated test branch containing the updated workflow.
+2. Push a change to the workflow and verify CI execution.
+3. Push an unrelated temporary file under ueransim/.
+4. Verify that no 5G Core CI run is created for that push.
+5. Push a temporary file under 5g-core/.
+6. Verify that CI executes successfully.
+7. Remove both temporary files.
+8. Create a pull request targeting main.
+9. Verify that pull request CI executes successfully.
+
+Perform the push filtering experiments before opening
+the pull request to isolate push event behavior.
+
+Never merge temporary test files into main.
