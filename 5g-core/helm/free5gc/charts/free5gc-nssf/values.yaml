@@ -118,6 +118,11 @@ nssf:
     #    hosts:
     #      - chart-example.local
   configuration:
+    # Auto5G Edge: environment-specific slice selection
+    overrideSelection: false
+    nsiList: []
+    amfSetList: []
+
     serviceNameList: |-
       - nnssf-nsselection
       - nnssf-nssaiavailability

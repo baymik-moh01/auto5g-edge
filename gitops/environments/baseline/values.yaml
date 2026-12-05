@@ -239,6 +239,30 @@ free5gc-ausf:
 free5gc-nssf:
   nssf:
     configuration:
+      overrideSelection: true
+
+      nsiList:
+        - snssai:
+            sst: 1
+            sd: "000001"
+          nsiInformationList:
+            - nrfId: http://nrf-nnrf:8000/nnrf-nfm/v1/nf-instances
+              nsiId: 11
+
+      amfSetList:
+        - amfSetId: "3f8"
+          amfList: []
+          nrfAmfSet: http://nrf-nnrf:8000/nnrf-nfm/v1/nf-instances
+          supportedNssaiAvailabilityData:
+            - tai:
+                plmnId:
+                  mcc: "001"
+                  mnc: "01"
+                tac: "000001"
+              supportedSnssaiList:
+                - sst: 1
+                  sd: "000001"
+
       configuration: |-
         nssfName: NSSF
         supportedPlmnList:
