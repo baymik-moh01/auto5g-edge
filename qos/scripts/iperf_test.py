@@ -11,6 +11,8 @@ FIELDS = ["run_id", "scenario", "git_revision", "ue_count", "slice",
 # 1. Arguments : conditions de l'essai
 parser = argparse.ArgumentParser(description="Mesure débit / gigue / pertes avec iPerf3")
 parser.add_argument("--server", default="127.0.0.1")
+parser.add_argument("--port", type=int, default=5201,
+                    help="port du serveur iPerf3 (un port par flux simultané)")
 parser.add_argument("--bind", default=None,
                     help="adresse IP source de l'UE, ex. 10.60.0.1")
 parser.add_argument("--mode", required=True, choices=["tcp", "udp"])
@@ -28,7 +30,7 @@ parser.add_argument("--output", default="results.csv")
 args = parser.parse_args()
 
 # 2. Lancer iPerf3 en mode JSON (-J)
-cmd = ["iperf3", "-c", args.server, "-t", str(args.duration), "-J"]
+cmd = ["iperf3", "-c", args.server, "-p", str(args.port), "-t", str(args.duration), "-J"]
 if args.mode == "udp":
     cmd += ["-u", "-b", args.bitrate]
 if args.bind:
