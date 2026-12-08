@@ -251,11 +251,74 @@ def main():
           nssfcfg["supportedPlmnList"] == [PLMN])
 
     check("NSSF supported slice",
-          any(
-              x["plmnId"] == PLMN
-              and x["supportedSnssaiList"] == [SLICE]
-              for x in nssfcfg["supportedNssaiInPlmnList"]
-          ))
+          nssfcfg["supportedNssaiInPlmnList"] == [
+              {
+                  "plmnId": PLMN,
+                  "supportedSnssaiList": [SLICE]
+              }
+          ])
+
+    expected_nrf_uri = (
+        "http://nrf-nnrf:8000/nnrf-nfm/v1/nf-instances"
+    )
+
+    expected_tai = {
+        "plmnId": PLMN,
+        "tac": "000001"
+    }
+
+    nsi_list = nssfcfg.get("nsiList", [])
+
+    check("NSSF single Telemetry NSI",
+          len(nsi_list) == 1
+          and nsi_list[0].get("snssai") == SLICE)
+
+    check("NSSF NSI identifier and NRF URI",
+          len(nsi_list) == 1
+          and nsi_list[0].get("nsiInformationList") == [
+              {
+                  "nrfId": expected_nrf_uri,
+                  "nsiId": 11
+              }
+          ])
+
+    amf_sets = nssfcfg.get("amfSetList", [])
+
+    check("NSSF single AMF set",
+          len(amf_sets) == 1
+          and amf_sets[0].get("amfSetId") == "3f8")
+
+    check("NSSF AMF set NRF URI",
+          len(amf_sets) == 1
+          and amf_sets[0].get("nrfAmfSet") == expected_nrf_uri)
+
+    check("NSSF no static AMF instance identifiers",
+          nssfcfg.get("amfList") == []
+          and len(amf_sets) == 1
+          and amf_sets[0].get("amfList") == [])
+
+    check("NSSF AMF set tracking area and slice",
+          len(amf_sets) == 1
+          and amf_sets[0].get(
+              "supportedNssaiAvailabilityData"
+          ) == [
+              {
+                  "tai": expected_tai,
+                  "supportedSnssaiList": [SLICE]
+              }
+          ])
+
+    check("NSSF baseline tracking area",
+          nssfcfg.get("taList") == [
+              {
+                  "tai": expected_tai,
+                  "accessType": "3GPP_ACCESS",
+                  "supportedSnssaiList": [SLICE]
+              }
+          ])
+
+    check("NSSF no roaming slice mappings",
+          nssfcfg.get("mappingListFromPlmn") == [])
 
     print("\n=== CONTAINER IMAGES ===")
 
