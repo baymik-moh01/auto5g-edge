@@ -1,78 +1,118 @@
+"""Débit (TCP ou UDP), gigue et pertes (UDP) avec iPerf3.
+
+- la chauffe est retirée par iPerf3 lui-même (option -O) : le résultat ne couvre que
+  la fenêtre [début + chauffe, fin de l'essai] définie dans run.json ;
+- valeurs lues côté récepteur ;
+- rôle "probe" (sonde) ou "load" (charge concurrente) : jamais mélangés à l'analyse ;
+- toute erreur (iperf3 absent, JSON invalide, champ manquant, serveur injoignable)
+  donne des valeurs vides, le statut "failed" et le code de sortie 1.
+"""
 import argparse
-import csv
 import json
+import math
 import os
 import subprocess
-from datetime import datetime, timezone
+import sys
+from datetime import timedelta
 
-FIELDS = ["run_id", "scenario", "git_revision", "ue_count", "slice",
-          "load_mbps", "metric", "value", "unit", "timestamp_utc"]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import SLICES, SOURCE_VMS, Stream, load_run, to_iso, utc_now, wait_for_start  # noqa: E402
 
-# 1. Arguments : conditions de l'essai
-parser = argparse.ArgumentParser(description="Mesure débit / gigue / pertes avec iPerf3")
-parser.add_argument("--server", default="127.0.0.1")
-parser.add_argument("--port", type=int, default=5201,
-                    help="port du serveur iPerf3 (un port par flux simultané)")
-parser.add_argument("--bind", default=None,
-                    help="adresse IP source de l'UE, ex. 10.60.0.1")
-parser.add_argument("--mode", required=True, choices=["tcp", "udp"])
-parser.add_argument("--bitrate", default="10M", help="débit UDP envoyé, ex. 10M")
-parser.add_argument("--duration", type=int, default=10)
-parser.add_argument("--run-id", required=True)
-parser.add_argument("--scenario", required=True,
-                    choices=["LOCAL", "SL0", "SL1", "SL2", "SL2-NL", "SL3", "SL3-NL"])
-parser.add_argument("--git-revision", default="unknown")
-parser.add_argument("--ue-count", type=int, default=1)
-parser.add_argument("--slice", default="baseline",
-                    choices=["baseline", "safety", "telemetry"])
-parser.add_argument("--load-mbps", type=float, default=0)
-parser.add_argument("--output", default="results.csv")
-args = parser.parse_args()
+UNITS = {"throughput_mbps": "Mbit/s", "jitter_ms": "ms", "loss_pct": "%"}
 
-# 2. Lancer iPerf3 en mode JSON (-J)
-cmd = ["iperf3", "-c", args.server, "-p", str(args.port), "-t", str(args.duration), "-J"]
-if args.mode == "udp":
-    cmd += ["-u", "-b", args.bitrate]
-if args.bind:
-    cmd += ["-B", args.bind]
-result = subprocess.run(cmd, capture_output=True, text=True)
-data = json.loads(result.stdout)
 
-now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-common = {
-    "run_id": args.run_id, "scenario": args.scenario,
-    "git_revision": args.git_revision, "ue_count": args.ue_count,
-    "slice": args.slice, "load_mbps": args.load_mbps, "timestamp_utc": now,
-}
+def metrics_for(mode):
+    return ["throughput_mbps"] + (["jitter_ms", "loss_pct"] if mode == "udp" else [])
 
-# 3. Lire les résultats côté récepteur
-units = {"throughput_mbps": "Mbit/s", "jitter_ms": "ms", "loss_pct": "%"}
-metrics = ["throughput_mbps"]
-if args.mode == "udp":
-    metrics += ["jitter_ms", "loss_pct"]
 
-values = {}
-if "error" in data:
-    print("Erreur iPerf3 :", data["error"])
-else:
-    end = data["end"]
-    received = end.get("sum_received", end.get("sum"))
-    values["throughput_mbps"] = f"{received['bits_per_second'] / 1e6:.3f}"
+def parse_iperf_json(text, mode):
+    """Renvoie {métrique: valeur texte}. Lève ValueError si la sortie est inutilisable."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"sortie JSON invalide : {e}")
+    if not isinstance(data, dict):
+        raise ValueError("sortie JSON inattendue")
+    if data.get("error"):
+        raise ValueError(f"iperf3 : {data['error']}")
+    try:
+        end = data["end"]
+        received = end.get("sum_received") or end["sum"]
+        values = {"throughput_mbps": f"{received['bits_per_second'] / 1e6:.3f}"}
+        if mode == "udp":
+            values["jitter_ms"] = f"{received['jitter_ms']:.3f}"
+            values["loss_pct"] = f"{received['lost_percent']:.2f}"
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"champ manquant dans la sortie iperf3 : {e}")
+    return values
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Mesure débit / gigue / pertes avec iPerf3")
+    parser.add_argument("--run-dir", required=True)
+    parser.add_argument("--server", required=True, help="serveur iPerf3 sur N6")
+    parser.add_argument("--port", type=int, default=5201)
+    parser.add_argument("--bind", default=None, help="adresse IP de l'UE")
+    parser.add_argument("--mode", required=True, choices=["tcp", "udp"])
+    parser.add_argument("--bitrate", default="1M", help="débit UDP envoyé")
+    parser.add_argument("--role", required=True, choices=["probe", "load"])
+    parser.add_argument("--slice", required=True, choices=SLICES)
+    parser.add_argument("--source-vm", required=True, choices=SOURCE_VMS)
+    parser.add_argument("--ue-id", default="none")
+    args = parser.parse_args()
+
+    run = load_run(args.run_dir)
+    stream_id = f"{args.role}-{args.mode}-{args.source_vm}-{args.ue_id}-{args.slice}-p{args.port}"
+    stream = Stream(args.run_dir, run, stream_id, args.slice, {
+        "tool": "iperf3", "protocol": args.mode, "role": args.role,
+        "source_vm": args.source_vm, "ue_id": args.ue_id, "bind": args.bind,
+        "server": args.server, "port": args.port,
+        "bitrate": args.bitrate if args.mode == "udp" else None,
+    })
+
+    def fail(message):
+        stamp = to_iso(utc_now())
+        for m in metrics_for(args.mode):
+            stream.write(m, None, UNITS[m], stamp)
+        stream.close("failed", message)
+        print("ÉCHEC de la mesure :", message)
+        sys.exit(1)
+
+    start = wait_for_start(run)
+    end_time = start + timedelta(seconds=run["duration_s"])
+    elapsed = (utc_now() - start).total_seconds()
+    omit = max(0, math.ceil(run["warmup_s"] - elapsed))
+    measure = int((end_time - utc_now()).total_seconds() - omit)
+    if measure <= 0:
+        fail("lancé trop tard : plus de temps de mesure après la chauffe")
+
+    cmd = ["iperf3", "-c", args.server, "-p", str(args.port),
+           "-t", str(measure), "-O", str(omit), "-J"]
     if args.mode == "udp":
-        values["jitter_ms"] = f"{received['jitter_ms']:.3f}"
-        values["loss_pct"] = f"{received['lost_percent']:.2f}"
+        cmd += ["-u", "-b", args.bitrate]
+    if args.bind:
+        cmd += ["-B", args.bind]
 
-rows = []
-for m in metrics:
-    rows.append({**common, "metric": m, "value": values.get(m, ""), "unit": units[m]})
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True,
+                                timeout=measure + omit + 30)
+    except FileNotFoundError:
+        fail("commande iperf3 introuvable")
+    except subprocess.TimeoutExpired:
+        fail("iperf3 n'a pas terminé à temps")
 
-# 4. Ajouter au CSV
-new_file = not os.path.exists(args.output)
-with open(args.output, "a", newline="") as f:
-    writer = csv.DictWriter(f, fieldnames=FIELDS)
-    if new_file:
-        writer.writeheader()
-    writer.writerows(rows)
+    try:
+        values = parse_iperf_json(result.stdout, args.mode)
+    except ValueError as e:
+        fail(str(e))
 
-for r in rows:
-    print(f"{r['metric']:16} = {r['value'] or 'MANQUANT'} {r['unit']}")
+    stamp = to_iso(utc_now())
+    for m in metrics_for(args.mode):
+        stream.write(m, values[m], UNITS[m], stamp)
+    stream.close("ok", omit_s=omit, measured_s=measure)
+    for m in metrics_for(args.mode):
+        print(f"{m:16} = {values[m]} {UNITS[m]}")
+
+
+if __name__ == "__main__":
+    main()

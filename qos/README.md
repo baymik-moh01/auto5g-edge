@@ -1,21 +1,37 @@
 # QoS measurement tools — Member 4
 
-Tools used to measure the QoS of the Auto5G Edge lab (RTT, throughput, jitter, loss, CPU/RAM)
-and to analyse the results.
+Measure the QoS of the Auto5G Edge lab (RTT, throughput, jitter, loss, CPU/RAM, command delays)
+and analyse the results.
 
 - Rules (scenarios, metrics, CSV format): [`contracts/qos-protocol.md`](../contracts/qos-protocol.md)
 - Run procedure: [`protocol.md`](protocol.md)
+
+## Design
+
+One **run** = one folder `qos/results/<run_id>/`:
+
+| File | Content |
+|---|---|
+| `run.json` | run conditions, written once by `start_run.py`: scenario, Git revision, repetition, UE count, load, **explicit start time**, duration, warm-up |
+| `<stream_id>.csv` | one file per measurement stream, **unchanged contract CSV format** |
+| `<stream_id>.meta.json` | stream identity: protocol (icmp/udp/tcp/host/http), role (probe/load/monitor/commands), source VM, UE, interface, status, error |
+| `commands.csv` | command events, contract format (Edge server timestamps) |
+
+Every tool reads `run.json`, so all streams of a run share the same conditions, Git revision
+and start time. The analysis never averages different protocols, roles, VMs, UEs or slices.
 
 ## Folder layout
 
 | Path | Content |
 |---|---|
-| `scripts/ping_rtt.py` | RTT with ping, one CSV row per sample |
-| `scripts/iperf_test.py` | TCP throughput, UDP throughput / jitter / loss (iPerf3) |
-| `scripts/resources.py` | CPU and RAM of the machine, one sample per second |
-| `analysis/analyse.py` | warm-up exclusion, count / mean / p95 / max, RTT graph |
-| `results/` | raw CSV files of real 5G runs |
-| `graphs/` | final figures |
+| `scripts/start_run.py` | create a run folder and `run.json` |
+| `scripts/ping_rtt.py` | ICMP RTT samples + ICMP loss after warm-up |
+| `scripts/iperf_test.py` | TCP or UDP throughput, UDP jitter / loss (warm-up omitted with `iperf3 -O`) |
+| `scripts/resources.py` | CPU / RAM of one VM |
+| `scripts/commands.py` | command receipt / completion delays from `GET /events` |
+| `scripts/common.py` | shared helpers |
+| `analysis/analyse.py` | per-run and per-condition statistics, command rates, isolation index |
+| `tests/test_qos.py` | regression tests (synthetic data, no 5G needed) |
 
 ## Requirements
 
@@ -23,74 +39,69 @@ and to analyse the results.
 sudo apt install iputils-ping iperf3 python3-pandas python3-matplotlib
 ```
 
-`ping_rtt.py`, `iperf_test.py` and `resources.py` use only the Python standard library.
+Measurement scripts use only the Python standard library; `analyse.py` needs pandas.
 
-## Common options
+## Running one run
 
-All measurement scripts write to the contract CSV format and accept:
+```bash
+# 1. Create the run (start in 20 s)
+python3 qos/scripts/start_run.py --run-id SL1-2UE-30M-R1 --scenario SL1 \
+  --git-revision <deployed_rev> --repetition 1 --ue-count 2 --load-mbps 30
 
-| Option | Meaning |
+# 2. Within 20 s, start every tool of the run (they wait for the common start time)
+D=qos/results/SL1-2UE-30M-R1
+python3 qos/scripts/ping_rtt.py   --run-dir $D --target <edge_n6_ip> --interface uesimtun0 \
+  --slice baseline --source-vm vm2 --ue-id car01
+python3 qos/scripts/iperf_test.py --run-dir $D --server <iperf_n6_ip> --port 5201 --bind <car01_ip> \
+  --mode udp --bitrate 1M --role probe --slice baseline --source-vm vm2 --ue-id car01
+python3 qos/scripts/iperf_test.py --run-dir $D --server <iperf_n6_ip> --port 5202 --bind <car02_ip> \
+  --mode udp --bitrate 30M --role load --slice baseline --source-vm vm2 --ue-id car02
+python3 qos/scripts/resources.py  --run-dir $D --source-vm vm2
+```
+
+On VM1 (same `run.json` copied there): `resources.py --source-vm vm1` and
+`commands.py --edge-url <edge_url> --source-vm vm1`. Copy the produced files back into the same run folder.
+
+Every script exits with a **non-zero code** when the measurement fails; values are then left
+empty and the `.meta.json` status is `failed` with the reason. A real 100 % packet loss is a
+valid measurement (status `ok`); a missing interface or an unreachable server is a failure.
+
+## Analysis
+
+```bash
+python3 qos/analysis/analyse.py --results-dir qos/results --out-dir qos/analysis/output \
+  --graph qos/graphs/rtt_p95.png
+```
+
+| Output | Content |
 |---|---|
-| `--run-id` | run name, e.g. `SL1-2UE-30M-R3` (required) |
-| `--scenario` | `LOCAL`, `SL0`, `SL1`, `SL2`, `SL2-NL`, `SL3`, `SL3-NL` (required) |
-| `--git-revision` | deployed Git revision |
-| `--ue-count` | number of UEs |
-| `--slice` | `baseline`, `safety` or `telemetry` |
-| `--load-mbps` | competing load of the scenario |
-| `--output` | CSV file (rows are appended) |
+| `per_run.csv` | n, missing, mean, p95, max per run and stream |
+| `per_condition.csv` | repetitions pooled: repetition count, samples, mean, p95 (raw samples), std between runs |
+| `commands.csv` | generated, delivery rate, receipt deadline success (≤ 1000 ms), mean delays |
+| `isolation.csv` | critical probe p95 RTT under load / without load (SL1/SL0, SL2/SL2-NL, SL3/SL3-NL), same Git revision and UE count; N/A if unavailable |
+| `rejected.csv` | failed streams and runs with inconsistent run / scenario / Git revision |
 
-A failed measurement is written as an empty value, never as 0.
+Warm-up: RTT / CPU / RAM samples outside `[start + warmup, start + duration]` are removed using the
+start time in `run.json`; iPerf3 omits the warm-up itself (`-O`); ICMP loss and command delays are
+computed only for packets / commands sent or created after the warm-up.
 
-## Usage
-
-**RTT** — 600 pings, one every 200 ms (120 s), through a UE interface:
+## Tests (no 5G needed)
 
 ```bash
-python3 qos/scripts/ping_rtt.py --target <edge_n6_ip> --interface uesimtun0 \
-  --count 600 --interval 0.2 --run-id SL0-2UE-0M-R1 --scenario SL0 \
-  --ue-count 2 --slice baseline --output qos/results/results.csv
+python3 -m unittest discover -s qos/tests -v
 ```
 
-**UDP probe** — 1 Mbit/s for 120 s, bound to the UE address, server port 5201:
+22 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
+consistency, failure handling (missing interface, unreachable server, invalid iPerf3 JSON),
+repetition count, isolation index, command rates, Edge `/events` with a mock server.
 
-```bash
-python3 qos/scripts/iperf_test.py --mode udp --bitrate 1M --duration 120 \
-  --server <iperf_n6_ip> --port 5201 --bind <ue_ip> \
-  --run-id SL0-2UE-0M-R1 --scenario SL0 --ue-count 2 --output qos/results/results.csv
-```
-
-**Competing load** — second iPerf3 flow on another port (e.g. 5202), same run id, `--load-mbps` set.
-
-**TCP throughput** — `--mode tcp` (separate runs, no competing load).
-
-**CPU/RAM** — on each VM, during the run:
-
-```bash
-python3 qos/scripts/resources.py --duration 120 --run-id SL0-2UE-0M-R1 \
-  --scenario SL0 --output qos/results/resources-vm1.csv
-```
-
-**Analysis** — warm-up of 30 s removed from RTT / CPU / RAM samples:
-
-```bash
-python3 qos/analysis/analyse.py qos/results/results.csv qos/results/resources-vm1.csv \
-  --warmup 30 --summary qos/results/summary.csv --graph qos/graphs/rtt_par_essai.png
-```
-
-## Local test (no 5G needed)
-
-```bash
-iperf3 -s -p 5201 &          # local iPerf3 server
-python3 qos/scripts/ping_rtt.py --run-id LOCAL-1 --scenario LOCAL --count 20 --output /tmp/test.csv
-python3 qos/scripts/iperf_test.py --mode udp --run-id LOCAL-1 --scenario LOCAL --duration 5 --output /tmp/test.csv
-python3 qos/scripts/resources.py --run-id LOCAL-1 --scenario LOCAL --duration 10 --output /tmp/test.csv
-python3 qos/analysis/analyse.py /tmp/test.csv --warmup 0 --summary /tmp/summary.csv --graph /tmp/rtt.png
-```
-
-Local results are labelled `LOCAL` and must not be stored in `qos/results/`.
+Local trial: run `start_run.py` with `--results-dir /tmp/qos-local --scenario LOCAL`, local
+`iperf3 -s -p 5201` / `-p 5202` servers, `--target 127.0.0.1`, `--source-vm local`.
+Local or synthetic results are never stored in `qos/results/`.
 
 ## Limitations
 
 - Results describe the virtual lab only: UERANSIM does not model radio scheduling, no URLLC claim.
-- VirtualBox soft lockups can create latency spikes; CPU/RAM is recorded to identify them.
-- Command delays (`command_ack_ms`, `command_complete_ms`) need the Edge API (`GET /events`): not implemented yet.
+- VM1 and VM2 clocks are not guaranteed to be synchronised: check `timedatectl` before a session.
+  Command delays use the Edge server clock only; `commands.py` must run on the Edge VM.
+- VirtualBox soft lockups can create latency spikes; CPU/RAM is recorded per VM to identify them.

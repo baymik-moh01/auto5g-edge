@@ -10,15 +10,19 @@ Status: **DRAFT** — values marked **TBD** are agreed with Group 1 after baseli
 
 ## 1. Tools
 
-| Script | Measures | Output |
-|---|---|---|
-| `qos/scripts/ping_rtt.py` | RTT samples (`rtt_ms`), ping loss (`loss_pct`) | raw CSV, one row per sample |
-| `qos/scripts/iperf_test.py` | TCP throughput, UDP throughput / jitter / loss | raw CSV, receiver-side values |
-| `qos/analysis/analyse.py` | count, mean, p95, max per run and metric; graphs | `summary.csv`, PNG |
+See [`README.md`](README.md) for the commands.
 
-All scripts take `--run-id`, `--scenario`, `--git-revision`, `--ue-count`, `--slice`, `--load-mbps`, `--output`.
-`ping_rtt.py --interface <tun>` and `iperf_test.py --bind <ue_ip>` force traffic through the UE session.
-A failed measurement is written as an empty value, never as 0.
+| Script | Measures |
+|---|---|
+| `start_run.py` | creates `qos/results/<run_id>/run.json`: conditions, Git revision, repetition, explicit start time |
+| `ping_rtt.py` | ICMP RTT samples, ICMP loss after warm-up |
+| `iperf_test.py` | TCP or UDP throughput, UDP jitter / loss, role probe or load (warm-up omitted with `-O`) |
+| `resources.py` | CPU / RAM, one stream per VM |
+| `commands.py` | command receipt / completion delays (Edge server clock) |
+| `analysis/analyse.py` | per-run and per-condition statistics, command rates, isolation index |
+
+Each stream keeps its identity (protocol, role, source VM, UE, slice) in a `.meta.json` file;
+the contract CSV format is unchanged. Failed measurements: empty values, status `failed`, non-zero exit code.
 
 ## 2. Fixed parameters
 
@@ -27,7 +31,7 @@ A failed measurement is written as an empty value, never as 0.
 | Run duration | 120 s |
 | Warm-up excluded in analysis | first 30 s |
 | Repetitions | 5 target, minimum 3 (reductions documented) |
-| RTT probe | ping (ICMP), 1 every 200 ms → `--count 600 --interval 0.2` |
+| RTT probe | ping (ICMP), 1 every 200 ms (`--interval 0.2`) for the whole run, ≈ 600 samples |
 | UDP probe | iPerf3 UDP, **1 Mbit/s (TBD)**, 120 s, on the measured slice |
 | Competing load L | iPerf3 UDP on the Telemetry session, **TBD (proposal: ~150 % of bottleneck)** |
 | Bottleneck | tc/HTB on N6, **TBD (Group 1)** |
@@ -36,27 +40,29 @@ A failed measurement is written as an empty value, never as 0.
 ## 3. Run naming
 
 `<scenario>-<ue>UE-<load>M-R<rep>` — examples: `SL0-2UE-0M-R1`, `SL1-2UE-30M-R3`, `SL3-NL-2UE-0M-R2`.
+The repetition number is also recorded explicitly in `run.json`.
 
 ## 4. Before each session
 
 1. Group 1 confirms the deployed configuration (V1, V2 or V3) and freezes the network.
-2. Record the deployed Git revision (short hash synced by Argo CD).
-3. On VM2, identify UE interfaces and addresses: `ip -br addr | grep uesimtun`
+2. Record the deployed Git revision (short hash synced by Argo CD); it is passed once to `start_run.py`.
+3. Check clock synchronisation of VM1 and VM2 (`timedatectl`).
+4. On VM2, identify UE interfaces and addresses: `ip -br addr | grep uesimtun`
    (Safety pool 10.60.0.0/16, Telemetry pool 10.61.0.0/16).
-4. Check UPF traversal: `sudo tcpdump -i <uesimtun> icmp` while a test ping runs,
+5. Check UPF traversal: `sudo tcpdump -i <uesimtun> icmp` while a test ping runs,
    and a capture on the UPF/N6 side by Group 1. No measurement on the management LAN.
-5. Check the iPerf3 server on N6 is reachable from the UE interface.
+6. Check the iPerf3 servers on N6 (one port per simultaneous flow, e.g. 5201 probe, 5202 load) is reachable from the UE interface.
 
 ## 5. Running one test
 
-For each run, started at the same time:
-
-- **RTT probe** on the measured session (Telemetry for SL0/SL1, Safety for SL2/SL3):
-  `python3 qos/scripts/ping_rtt.py --target <edge_n6_ip> --interface <tun> --count 600 --interval 0.2 ...`
-- **UDP probe** on the measured session:
-  `python3 qos/scripts/iperf_test.py --mode udp --bitrate 1M --duration 120 --server <iperf_n6_ip> --bind <ue_ip> ...`
-- **Competing load** (SL1, SL2, SL3 only) from the Telemetry session at L Mbit/s for 120 s.
-- **CPU/RAM** recorded on VM1 and VM2 during the run.
+1. `start_run.py` creates the run with a start time ~20 s later.
+2. All tools are launched before that time; they wait and start together:
+   - **RTT probe** (ICMP) on the measured session (Telemetry/baseline for SL0/SL1, Safety for SL2/SL3);
+   - **UDP probe** (1 Mbit/s, role `probe`) on the measured session;
+   - **competing load** (role `load`, SL1/SL2/SL3 only) from the Telemetry session;
+   - **CPU/RAM** on VM1 and on VM2 (separate streams);
+   - **command delays** on VM1 (`commands.py`), which keeps polling 15 s after the end.
+3. Check every exit code; a failed stream is re-run, never replaced by 0.
 
 TCP throughput is measured in separate runs, without competing load.
 Wait ~10 s between runs; reset the vehicle scenario between runs.
@@ -75,10 +81,14 @@ Wait ~10 s between runs; reset the vehicle scenario between runs.
 
 | File | Content |
 |---|---|
-| `qos/results/results.csv` | all raw measurements (contract format) |
-| `qos/results/commands.csv` | command events from Edge server timestamps |
-| `qos/results/runs.csv` | metadata per run: date, configuration, Git revision, probe type (ICMP/HTTP) and direction, offered and achieved load, QoS rules, UE interfaces, errors |
+| `qos/results/<run_id>/run.json` | run conditions and explicit start time |
+| `qos/results/<run_id>/<stream_id>.csv` | raw measurements (contract format) |
+| `qos/results/<run_id>/<stream_id>.meta.json` | protocol, role, source VM, UE, interface, status, error |
+| `qos/results/<run_id>/commands.csv` | command events (Edge server timestamps) |
+| `qos/analysis/output/` | per-run, per-condition, commands, isolation, rejected tables |
 | `qos/graphs/` | final figures |
+
+QoS rules (tc classes) and offered vs achieved load are noted in `run.json` (`notes`) and in the iPerf3 load stream.
 
 Local test data is labelled `LOCAL` and is not stored in `qos/results/`.
 
@@ -89,4 +99,4 @@ Local test data is labelled `LOCAL` and is not stored in `qos/results/`.
 - [ ] Group 1: how to read the deployed Git revision
 - [ ] Group 1: measurement time windows
 - [ ] Member 2: binding of probes to Safety / Telemetry interfaces
-- [ ] Member 4: `--port` option (several iPerf3 flows at once), warm-up exclusion in analysis, CPU/RAM script, command delays from `GET /events`
+- [ ] Group 1: confirm `GET /events` is reachable from VM1 for `commands.py`

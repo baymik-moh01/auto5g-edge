@@ -1,57 +1,218 @@
+"""Analyse des essais QoS.
+
+Lit chaque dossier d'essai (run.json + flux CSV + .meta.json + commands.csv) et produit :
+  per_run.csv        statistiques par essai et par FLUX (protocole, rôle, VM, UE, slice)
+  per_condition.csv  regroupement des répétitions d'une même condition
+  commands.csv       taux de livraison et respect du délai des commandes
+  isolation.csv      indice d'isolation (charge / sans charge, même configuration)
+  rejected.csv       essais ou flux écartés, avec la raison
+Règles :
+  - jamais de moyenne entre protocoles, rôles, VMs, UEs ou slices différents ;
+  - chauffe retirée à partir de l'heure de début ENREGISTRÉE dans run.json ;
+  - un essai dont la révision Git n'est pas cohérente est écarté.
+"""
 import argparse
+import glob
+import json
+import os
+import sys
+
 import pandas as pd
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
-# Métriques mesurées en continu (une valeur par échantillon) :
-# ce sont les seules où l'on peut retirer la période de chauffe.
-SAMPLED = {"rtt_ms", "cpu_pct", "ram_mib"}
+SAMPLED = {"rtt_ms", "cpu_pct", "ram_mib"}       # une valeur par échantillon
+STREAM_KEYS = ["protocol", "role", "source_vm", "ue_id", "slice"]
+RUN_KEYS = ["run_id", "scenario", "git_revision", "ue_count", "load_mbps", "repetition"]
+CONDITION_KEYS = ["scenario", "git_revision", "ue_count", "load_mbps"]
+ISOLATION_PAIRS = [("SL1", "SL0"), ("SL2", "SL2-NL"), ("SL3", "SL3-NL")]
+DEADLINE_MS = 1000
 
-# 1. Arguments
-parser = argparse.ArgumentParser(description="Statistiques et graphiques QoS")
-parser.add_argument("csv_files", nargs="+", help="un ou plusieurs CSV de résultats")
-parser.add_argument("--warmup", type=float, default=30,
-                    help="secondes retirées au début de chaque essai")
-parser.add_argument("--summary", default="summary.csv")
-parser.add_argument("--graph", default="rtt_par_essai.png")
-args = parser.parse_args()
 
-# 2. Lire et rassembler tous les CSV
-df = pd.concat([pd.read_csv(f) for f in args.csv_files], ignore_index=True)
-df["value"] = pd.to_numeric(df["value"], errors="coerce")
-try:
-    df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True, format="ISO8601")
-except (TypeError, ValueError):   # anciennes versions de pandas
-    df["timestamp_utc"] = pd.to_datetime(df["timestamp_utc"], utc=True)
+def parse_times(series):
+    try:
+        return pd.to_datetime(series, utc=True, format="ISO8601")
+    except (TypeError, ValueError):               # anciennes versions de pandas
+        return pd.to_datetime(series, utc=True)
 
-# 3. Retirer la période de chauffe
-sampled = df["metric"].isin(SAMPLED)
-start = df[sampled].groupby("run_id")["timestamp_utc"].transform("min")
-elapsed = (df.loc[sampled, "timestamp_utc"] - start).dt.total_seconds()
-warmup_rows = elapsed[elapsed < args.warmup].index
-df = df.drop(index=warmup_rows)
-print(f"{len(warmup_rows)} mesures retirées (chauffe de {args.warmup:.0f} s)\n")
 
-# 4. Statistiques par essai et par métrique
-group_cols = ["run_id", "scenario", "slice", "ue_count", "load_mbps", "metric"]
-stats = df.groupby(group_cols)["value"].agg(
-    n="count",
-    mean="mean",
-    p95=lambda v: v.quantile(0.95),
-    max="max",
-).round(3).reset_index()
+def load_results(results_dir):
+    """Charge tous les essais. Renvoie (mesures, commandes, écartés)."""
+    frames, commands, rejected = [], [], []
+    for run_path in sorted(glob.glob(os.path.join(results_dir, "*", "run.json"))):
+        run_dir = os.path.dirname(run_path)
+        with open(run_path) as f:
+            run = json.load(f)
+        start = pd.Timestamp(run["start_utc"]).tz_convert("UTC")
+        win_start = start + pd.Timedelta(seconds=run["warmup_s"])
+        win_end = start + pd.Timedelta(seconds=run["duration_s"])
 
-print(stats.to_string(index=False))
-stats.to_csv(args.summary, index=False)
+        run_frames, run_ok = [], True
+        for meta_path in sorted(glob.glob(os.path.join(run_dir, "*.meta.json"))):
+            with open(meta_path) as f:
+                meta = json.load(f)
+            sid = meta["stream_id"]
+            if meta.get("status") != "ok":
+                rejected.append({"run_id": run["run_id"], "stream_id": sid,
+                                 "reason": f"mesure {meta.get('status')} : {meta.get('error')}"})
+                continue
+            df = pd.read_csv(os.path.join(run_dir, f"{sid}.csv"),
+                             dtype={"git_revision": str, "run_id": str})
+            # Q10 : les métadonnées de chaque ligne doivent correspondre à run.json
+            mismatch = (df["run_id"] != run["run_id"]) | \
+                       (df["git_revision"] != str(run["git_revision"])) | \
+                       (df["scenario"] != run["scenario"])
+            if mismatch.any():
+                rejected.append({"run_id": run["run_id"], "stream_id": sid,
+                                 "reason": "run_id / scénario / révision Git incohérents avec run.json"})
+                run_ok = False
+                continue
+            df["value"] = pd.to_numeric(df["value"], errors="coerce")
+            df["timestamp_utc"] = parse_times(df["timestamp_utc"])
+            for key in ["protocol", "role", "source_vm", "ue_id"]:
+                df[key] = meta.get(key, "none")
+            df["repetition"] = run["repetition"]
+            df["stream_id"] = sid
+            # Q01 : chauffe retirée pour les métriques échantillonnées
+            sampled = df["metric"].isin(SAMPLED)
+            in_window = (df["timestamp_utc"] >= win_start) & (df["timestamp_utc"] < win_end)
+            df = df[~sampled | in_window]
+            run_frames.append(df)
 
-# 5. Graphique : RTT moyen et p95 pour chaque essai
-rtt = stats[stats["metric"] == "rtt_ms"]
-if not rtt.empty:
-    ax = rtt.plot(x="run_id", y=["mean", "p95"], kind="bar", rot=0)
-    ax.set_ylabel("RTT (ms)")
-    ax.set_xlabel("Essai")
-    ax.set_title(f"RTT moyen et p95 par essai (chauffe de {args.warmup:.0f} s exclue)")
-    plt.tight_layout()
-    plt.savefig(args.graph, dpi=120)
-    print(f"\nGraphique enregistré : {args.graph}")
+        if not run_ok:
+            rejected.append({"run_id": run["run_id"], "stream_id": "*",
+                             "reason": "essai entier écarté (révision Git incohérente)"})
+            continue
+        frames.extend(run_frames)
+
+        cmd_path = os.path.join(run_dir, "commands.csv")
+        if os.path.exists(cmd_path):
+            cmd = pd.read_csv(cmd_path, dtype=str).fillna("")
+            for key in CONDITION_KEYS + ["repetition"]:
+                cmd[key] = run[key]
+            commands.append(cmd)
+
+    data = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    cmds = pd.concat(commands, ignore_index=True) if commands else pd.DataFrame()
+    return data, cmds, pd.DataFrame(rejected, columns=["run_id", "stream_id", "reason"])
+
+
+def p95(values):
+    values = values.dropna()
+    return values.quantile(0.95) if len(values) else float("nan")
+
+
+def per_run_stats(data):
+    keys = RUN_KEYS + STREAM_KEYS + ["metric", "unit"]
+    return data.groupby(keys, dropna=False)["value"].agg(
+        n="count", n_missing=lambda v: v.isna().sum(),
+        mean="mean", p95=p95, max="max").round(3).reset_index()
+
+
+def per_condition_stats(data):
+    """Regroupe les répétitions : p95 sur toutes les mesures brutes, écart entre essais."""
+    keys = CONDITION_KEYS + STREAM_KEYS + ["metric", "unit"]
+    grouped = data.groupby(keys, dropna=False)
+    stats = grouped["value"].agg(n="count", n_missing=lambda v: v.isna().sum(),
+                                 mean="mean", p95=p95, max="max")
+    stats["repetitions"] = grouped["run_id"].nunique()
+    run_means = data.groupby(keys + ["run_id"], dropna=False)["value"].mean()
+    stats["std_between_runs"] = run_means.groupby(level=list(range(len(keys)))).std()
+    return stats.round(3).reset_index()
+
+
+def command_stats(cmds):
+    """Taux de livraison et respect du délai, dénominateur = toutes les commandes générées."""
+    if cmds.empty:
+        return pd.DataFrame()
+    cmds = cmds.copy()
+    created = parse_times(cmds["created_at"])
+    received = parse_times(cmds["received_ack_at"].where(cmds["received_ack_at"] != ""))
+    completed = parse_times(cmds["completed_ack_at"].where(cmds["completed_ack_at"] != ""))
+    cmds["ack_ms"] = (received - created).dt.total_seconds() * 1000
+    cmds["complete_ms"] = (completed - created).dt.total_seconds() * 1000
+    cmds["delivered"] = cmds["ack_ms"].notna()
+    cmds["on_time"] = cmds["ack_ms"] <= DEADLINE_MS
+    out = cmds.groupby(CONDITION_KEYS, dropna=False).agg(
+        repetitions=("repetition", "nunique"), generated=("command_id", "count"),
+        delivered=("delivered", "sum"), on_time=("on_time", "sum"),
+        ack_ms_mean=("ack_ms", "mean"), complete_ms_mean=("complete_ms", "mean"))
+    out["delivery_rate_pct"] = 100 * out["delivered"] / out["generated"]
+    out["deadline_success_pct"] = 100 * out["on_time"] / out["generated"]
+    return out.round(1).reset_index()
+
+
+def isolation_index(data):
+    """p95 RTT de la sonde critique sous charge / sans charge, même config. et nb d'UE."""
+    rtt = data[(data["metric"] == "rtt_ms") & (data["role"] == "probe")]
+    rows = []
+    for loaded, unloaded in ISOLATION_PAIRS:
+        critical = "baseline" if loaded == "SL1" else "safety"
+        sel = rtt[rtt["slice"] == critical]
+        for ue_count in sorted(sel.loc[sel["scenario"].isin([loaded, unloaded]), "ue_count"].unique()):
+            a = sel[(sel["scenario"] == loaded) & (sel["ue_count"] == ue_count)]
+            b = sel[(sel["scenario"] == unloaded) & (sel["ue_count"] == ue_count)]
+            row = {"loaded": loaded, "no_load": unloaded, "ue_count": ue_count,
+                   "slice": critical, "p95_load_ms": None, "p95_no_load_ms": None,
+                   "isolation_index": "N/A", "note": ""}
+            if a["value"].notna().any():
+                row["p95_load_ms"] = round(p95(a["value"]), 3)
+            if b["value"].notna().any():
+                row["p95_no_load_ms"] = round(p95(b["value"]), 3)
+            revisions = set(a["git_revision"]) | set(b["git_revision"])
+            if row["p95_load_ms"] is None or row["p95_no_load_ms"] is None:
+                row["note"] = "mesure manquante"
+            elif len(revisions) > 1:
+                row["note"] = f"révisions différentes : {sorted(revisions)}"
+            elif row["p95_no_load_ms"] == 0:
+                row["note"] = "dénominateur nul"
+            else:
+                row["isolation_index"] = round(row["p95_load_ms"] / row["p95_no_load_ms"], 3)
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Analyse des essais QoS")
+    parser.add_argument("--results-dir", default="qos/results")
+    parser.add_argument("--out-dir", default="qos/analysis/output")
+    parser.add_argument("--graph", default=None, help="ex. qos/graphs/rtt_p95.png")
+    args = parser.parse_args()
+
+    data, cmds, rejected = load_results(args.results_dir)
+    os.makedirs(args.out_dir, exist_ok=True)
+    rejected.to_csv(os.path.join(args.out_dir, "rejected.csv"), index=False)
+    if not rejected.empty:
+        print("Écarté :\n" + rejected.to_string(index=False) + "\n")
+    if data.empty:
+        print("Aucune mesure valide trouvée.")
+        sys.exit(1)
+
+    outputs = {"per_run.csv": per_run_stats(data),
+               "per_condition.csv": per_condition_stats(data),
+               "commands.csv": command_stats(cmds),
+               "isolation.csv": isolation_index(data)}
+    for name, table in outputs.items():
+        table.to_csv(os.path.join(args.out_dir, name), index=False)
+        print(f"=== {name} ===")
+        print(table.to_string(index=False) if not table.empty else "(vide)")
+        print()
+
+    if args.graph:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        cond = outputs["per_condition.csv"]
+        rtt = cond[(cond["metric"] == "rtt_ms") & (cond["role"] == "probe")]
+        if not rtt.empty:
+            labels = rtt["scenario"] + " " + rtt["slice"] + " " + rtt["ue_id"] + \
+                     " (" + rtt["ue_count"].astype(str) + " UE)"
+            ax = rtt.assign(label=labels).plot(x="label", y=["mean", "p95"], kind="bar", rot=30)
+            ax.set_ylabel("RTT (ms)")
+            ax.set_xlabel("")
+            ax.set_title("RTT ICMP de la sonde, chauffe exclue")
+            plt.tight_layout()
+            plt.savefig(args.graph, dpi=120)
+            print(f"Graphique : {args.graph}")
+
+
+if __name__ == "__main__":
+    main()

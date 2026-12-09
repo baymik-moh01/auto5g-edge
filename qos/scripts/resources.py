@@ -1,71 +1,75 @@
+"""CPU et RAM d'UNE machine pendant un essai, une mesure par seconde.
+
+Lancer une instance par VM (--source-vm vm1 sur le cœur, vm2 sur UERANSIM) :
+chaque VM a son propre flux, jamais moyenné avec l'autre.
+La colonne slice vaut "baseline" (mesure de la machine, pas d'une slice).
+"""
 import argparse
-import csv
 import os
+import sys
 import time
-from datetime import datetime, timezone
+from datetime import timedelta
 
-FIELDS = ["run_id", "scenario", "git_revision", "ue_count", "slice",
-          "load_mbps", "metric", "value", "unit", "timestamp_utc"]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import SOURCE_VMS, Stream, load_run, to_iso, utc_now, wait_for_start  # noqa: E402
 
-# 1. Arguments : conditions de l'essai
-parser = argparse.ArgumentParser(description="Mesure CPU et RAM de la machine pendant un essai")
-parser.add_argument("--duration", type=int, default=120, help="durée en secondes")
-parser.add_argument("--interval", type=float, default=1.0, help="une mesure toutes les X secondes")
-parser.add_argument("--run-id", required=True)
-parser.add_argument("--scenario", required=True,
-                    choices=["LOCAL", "SL0", "SL1", "SL2", "SL2-NL", "SL3", "SL3-NL"])
-parser.add_argument("--git-revision", default="unknown")
-parser.add_argument("--ue-count", type=int, default=1)
-parser.add_argument("--slice", default="baseline",
-                    choices=["baseline", "safety", "telemetry"])
-parser.add_argument("--load-mbps", type=float, default=0)
-parser.add_argument("--output", required=True, help="ex. resources-vm1.csv")
-args = parser.parse_args()
 
-# 2. Lire les compteurs CPU du noyau
 def read_cpu():
     with open("/proc/stat") as f:
         values = [int(v) for v in f.readline().split()[1:]]
-    idle = values[3] + values[4]          # temps inactif + attente disque
-    return idle, sum(values)
+    return values[3] + values[4], sum(values)      # (inactif + attente disque, total)
 
-# 3. Lire la RAM utilisée
+
 def read_ram_used_mib():
     info = {}
     with open("/proc/meminfo") as f:
         for line in f:
             key, val = line.split(":")
-            info[key] = int(val.split()[0])   # valeurs en kB
+            info[key] = int(val.split()[0])          # kB
     return (info["MemTotal"] - info["MemAvailable"]) / 1024
 
-def now_utc():
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
-common = {
-    "run_id": args.run_id, "scenario": args.scenario,
-    "git_revision": args.git_revision, "ue_count": args.ue_count,
-    "slice": args.slice, "load_mbps": args.load_mbps,
-}
+def main():
+    parser = argparse.ArgumentParser(description="Mesure CPU et RAM pendant un essai")
+    parser.add_argument("--run-dir", required=True)
+    parser.add_argument("--source-vm", required=True, choices=SOURCE_VMS)
+    parser.add_argument("--interval", type=float, default=1.0)
+    args = parser.parse_args()
 
-# 4. Boucle de mesure : on écrit chaque mesure tout de suite
-new_file = not os.path.exists(args.output)
-samples = int(args.duration / args.interval)
-with open(args.output, "a", newline="") as f:
-    writer = csv.DictWriter(f, fieldnames=FIELDS)
-    if new_file:
-        writer.writeheader()
+    run = load_run(args.run_dir)
+    stream = Stream(args.run_dir, run, f"monitor-host-{args.source_vm}", "baseline", {
+        "tool": "proc", "protocol": "host", "role": "monitor",
+        "source_vm": args.source_vm, "ue_id": "none",
+    })
 
-    idle0, total0 = read_cpu()
-    for i in range(samples):
-        time.sleep(args.interval)
-        idle1, total1 = read_cpu()
-        cpu_pct = 100 * (1 - (idle1 - idle0) / (total1 - total0))
-        idle0, total0 = idle1, total1
-        ram = read_ram_used_mib()
-        ts = now_utc()
-        writer.writerow({**common, "metric": "cpu_pct", "value": f"{cpu_pct:.1f}",
-                         "unit": "%", "timestamp_utc": ts})
-        writer.writerow({**common, "metric": "ram_mib", "value": f"{ram:.0f}",
-                         "unit": "MiB", "timestamp_utc": ts})
-        f.flush()
-        print(f"[{i + 1}/{samples}] CPU = {cpu_pct:5.1f} %   RAM = {ram:6.0f} MiB")
+    start = wait_for_start(run)
+    end_time = start + timedelta(seconds=run["duration_s"])
+    samples, skipped = 0, 0
+    try:
+        idle0, total0 = read_cpu()
+        while utc_now() + timedelta(seconds=args.interval) <= end_time:
+            time.sleep(args.interval)
+            idle1, total1 = read_cpu()
+            stamp = to_iso(utc_now())
+            if total1 == total0:          # compteurs figés : pas de mesure CPU valable
+                stream.write("cpu_pct", None, "%", stamp)
+                skipped += 1
+            else:
+                cpu = 100 * (1 - (idle1 - idle0) / (total1 - total0))
+                stream.write("cpu_pct", f"{cpu:.1f}", "%", stamp)
+            stream.write("ram_mib", f"{read_ram_used_mib():.0f}", "MiB", stamp)
+            idle0, total0 = idle1, total1
+            samples += 1
+    except KeyboardInterrupt:
+        stream.close("interrupted", "arrêt manuel", samples=samples)
+        sys.exit(1)
+    except OSError as e:
+        stream.close("failed", f"lecture /proc impossible : {e}", samples=samples)
+        sys.exit(1)
+
+    stream.close("ok", samples=samples, cpu_missing=skipped)
+    print(f"{samples} mesures CPU/RAM enregistrées ({args.source_vm})")
+
+
+if __name__ == "__main__":
+    main()
