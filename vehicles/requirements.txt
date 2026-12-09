@@ -1,0 +1,8 @@
+# Agent vehicule (VM2) - utilise a partir de l'etape 3
+requests>=2.31,<3
+
+# Mock API + tests (poste de dev)
+fastapi>=0.110
+uvicorn>=0.27
+httpx>=0.27
+pytest>=8.0
