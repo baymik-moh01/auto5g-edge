@@ -50,6 +50,11 @@ def load_results(results_dir):
             with open(meta_path) as f:
                 meta = json.load(f)
             sid = meta["stream_id"]
+            if meta.get("status") == "incomplete":
+                rejected.append({"run_id": run["run_id"], "stream_id": sid,
+                                 "reason": "statistiques de commandes INCOMPLÈTES : "
+                                           + "; ".join(meta.get("incomplete_reasons", []))})
+                continue
             if meta.get("status") != "ok":
                 rejected.append({"run_id": run["run_id"], "stream_id": sid,
                                  "reason": f"mesure {meta.get('status')} : {meta.get('error')}"})
@@ -86,6 +91,12 @@ def load_results(results_dir):
         cmd_path = os.path.join(run_dir, "commands.csv")
         if os.path.exists(cmd_path):
             cmd = pd.read_csv(cmd_path, dtype=str).fillna("")
+            cmd_meta_path = os.path.join(run_dir, "commands-edge.meta.json")
+            complete = False                 # sans preuve de complétude : non fiable
+            if os.path.exists(cmd_meta_path):
+                with open(cmd_meta_path) as f:
+                    complete = json.load(f).get("collection_complete", False) is True
+            cmd["collection_complete"] = complete
             for key in CONDITION_KEYS + ["repetition"]:
                 cmd[key] = run[key]
             commands.append(cmd)
@@ -131,37 +142,54 @@ def command_stats(cmds):
     cmds["complete_ms"] = (completed - created).dt.total_seconds() * 1000
     cmds["delivered"] = cmds["ack_ms"].notna()
     cmds["on_time"] = cmds["ack_ms"] <= DEADLINE_MS
+    cmds["incomplete_run"] = cmds["run_id"].where(~cmds["collection_complete"].astype(bool))
     out = cmds.groupby(CONDITION_KEYS, dropna=False).agg(
         repetitions=("repetition", "nunique"), generated=("command_id", "count"),
         delivered=("delivered", "sum"), on_time=("on_time", "sum"),
-        ack_ms_mean=("ack_ms", "mean"), complete_ms_mean=("complete_ms", "mean"))
+        ack_ms_mean=("ack_ms", "mean"), complete_ms_mean=("complete_ms", "mean"),
+        incomplete_runs=("incomplete_run", "nunique"))
     out["delivery_rate_pct"] = 100 * out["delivered"] / out["generated"]
     out["deadline_success_pct"] = 100 * out["on_time"] / out["generated"]
+    # Q13 : une condition avec au moins un essai incomplet n'est pas présentée comme fiable
+    out["reliability"] = out["incomplete_runs"].map(
+        lambda n: "complete" if n == 0 else f"INCOMPLETE ({n} run(s))")
     return out.round(1).reset_index()
 
 
+IDENTITY = ["git_revision", "ue_count", "ue_id", "source_vm", "protocol", "slice"]
+
+
 def isolation_index(data):
-    """p95 RTT de la sonde critique sous charge / sans charge, même config. et nb d'UE."""
+    """Indice d'isolation = p95 RTT sous charge / p95 RTT sans charge.
+
+    Un indice par charge offerte ET par identité de sonde critique : même révision Git,
+    même nombre d'UE, même UE, même VM source, même protocole et même slice que la
+    référence sans charge. Sinon : N/A.
+    """
     rtt = data[(data["metric"] == "rtt_ms") & (data["role"] == "probe")]
     rows = []
     for loaded, unloaded in ISOLATION_PAIRS:
         critical = "baseline" if loaded == "SL1" else "safety"
         sel = rtt[rtt["slice"] == critical]
-        for ue_count in sorted(sel.loc[sel["scenario"].isin([loaded, unloaded]), "ue_count"].unique()):
-            a = sel[(sel["scenario"] == loaded) & (sel["ue_count"] == ue_count)]
-            b = sel[(sel["scenario"] == unloaded) & (sel["ue_count"] == ue_count)]
-            row = {"loaded": loaded, "no_load": unloaded, "ue_count": ue_count,
-                   "slice": critical, "p95_load_ms": None, "p95_no_load_ms": None,
+        load_runs = sel[sel["scenario"] == loaded]
+        ref_runs = sel[sel["scenario"] == unloaded]
+        for keys, grp in load_runs.groupby(IDENTITY + ["load_mbps"], dropna=False):
+            ident = dict(zip(IDENTITY + ["load_mbps"], keys))
+            match = ref_runs
+            for k in IDENTITY:
+                match = match[match[k] == ident[k]]
+            row = {"loaded": loaded, "no_load": unloaded, **ident,
+                   "runs_load": grp["run_id"].nunique(), "runs_no_load": match["run_id"].nunique(),
+                   "p95_load_ms": None, "p95_no_load_ms": None,
                    "isolation_index": "N/A", "note": ""}
-            if a["value"].notna().any():
-                row["p95_load_ms"] = round(p95(a["value"]), 3)
-            if b["value"].notna().any():
-                row["p95_no_load_ms"] = round(p95(b["value"]), 3)
-            revisions = set(a["git_revision"]) | set(b["git_revision"])
-            if row["p95_load_ms"] is None or row["p95_no_load_ms"] is None:
-                row["note"] = "mesure manquante"
-            elif len(revisions) > 1:
-                row["note"] = f"révisions différentes : {sorted(revisions)}"
+            if grp["value"].notna().any():
+                row["p95_load_ms"] = round(p95(grp["value"]), 3)
+            if match["value"].notna().any():
+                row["p95_no_load_ms"] = round(p95(match["value"]), 3)
+            if row["p95_load_ms"] is None:
+                row["note"] = "aucune mesure sous charge"
+            elif row["p95_no_load_ms"] is None:
+                row["note"] = "pas de référence sans charge avec la même identité de sonde"
             elif row["p95_no_load_ms"] == 0:
                 row["note"] = "dénominateur nul"
             else:

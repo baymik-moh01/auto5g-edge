@@ -9,6 +9,17 @@ Produit :
   - commands.csv : une ligne par commande (format du contrat) ;
   - commands-edge.csv : métriques command_ack_ms / command_complete_ms (format du contrat).
 Seules les commandes créées dans la fenêtre [début + chauffe, fin] sont retenues.
+
+Q13 — complétude : l'API ne renvoie que les 100 derniers événements, gardés en mémoire.
+La collecte est marquée "incomplete" (statut du .meta.json, code de sortie 2) si :
+  - une réponse pleine (100 événements) ne recoupe pas la réponse précédente :
+    des événements ont pu sortir de la liste entre deux lectures ;
+  - une réponse non pleine ne contient plus des événements déjà vus :
+    l'historique a été remis à zéro (redémarrage de l'Edge) ;
+  - la première lecture réussie arrive après le début de la fenêtre de mesure,
+    ou la dernière arrive trop tôt avant la fin de la collecte.
+Une lecture échouée n'est pas en soi une perte : la continuité est vérifiée
+à la lecture réussie suivante.
 """
 import argparse
 import csv
@@ -25,6 +36,42 @@ from common import SOURCE_VMS, Stream, load_run, parse_iso, to_iso, utc_now, wai
 
 COMMAND_FIELDS = ["run_id", "command_id", "vehicle_id", "created_at",
                   "received_ack_at", "completed_ack_at", "status"]
+
+
+class EventCollector:
+    """Rassemble les événements et vérifie que rien n'a pu être manqué."""
+
+    def __init__(self, cap):
+        self.cap = cap
+        self.events = {}            # (event_id, timestamp) -> événement
+        self.previous = None        # clés de la dernière réponse réussie
+        self.first_ok = None
+        self.last_ok = None
+        self.reasons = []
+
+    def add_response(self, events, when):
+        keys = {(e["event_id"], e["timestamp"]) for e in events}
+        if self.previous is not None:
+            if len(events) >= self.cap:
+                if not keys & self.previous:
+                    self.reasons.append(f"{to_iso(when)} : réponse pleine ({len(events)}) sans "
+                                        "recouvrement avec la lecture précédente")
+            elif not set(self.events) <= keys:
+                self.reasons.append(f"{to_iso(when)} : des événements déjà vus ont disparu "
+                                    "(historique remis à zéro ?)")
+        for e in events:
+            self.events[(e["event_id"], e["timestamp"])] = e
+        self.previous = keys
+        self.first_ok = self.first_ok or when
+        self.last_ok = when
+
+    def check_coverage(self, window_start, stop, max_gap):
+        if self.first_ok is None:
+            return
+        if self.first_ok > window_start:
+            self.reasons.append("première lecture réussie après le début de la fenêtre de mesure")
+        if (stop - self.last_ok).total_seconds() > max_gap:
+            self.reasons.append("dernière lecture réussie trop tôt avant la fin de la collecte")
 
 
 def fetch_events(edge_url, timeout=2):
@@ -85,6 +132,8 @@ def main():
     parser.add_argument("--source-vm", required=True, choices=SOURCE_VMS)
     parser.add_argument("--poll", type=float, default=1.0, help="intervalle entre deux lectures")
     parser.add_argument("--grace", type=int, default=15, help="attente après la fin (s)")
+    parser.add_argument("--event-cap", type=int, default=100,
+                        help="nombre maximal d'événements renvoyés par /events (contrat : 100)")
     args = parser.parse_args()
 
     run = load_run(args.run_dir)
@@ -98,16 +147,17 @@ def main():
     window_end = start + timedelta(seconds=run["duration_s"])
     stop = window_end + timedelta(seconds=args.grace)
 
-    events, polls_ok, polls_failed, last_error = {}, 0, 0, None
+    collector = EventCollector(args.event_cap)
+    polls_ok, polls_failed, last_error = 0, 0, None
     while utc_now() < stop:
         try:
-            for ev in fetch_events(args.edge_url):
-                events[ev["event_id"]] = ev          # dédoublonnage par event_id
+            collector.add_response(fetch_events(args.edge_url), utc_now())
             polls_ok += 1
-        except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+        except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as e:
             polls_failed += 1
             last_error = str(e)
         time.sleep(args.poll)
+    collector.check_coverage(window_start, stop, max_gap=args.poll + 3)
 
     if polls_ok == 0:
         stream.write("command_ack_ms", None, "ms", to_iso(utc_now()))
@@ -115,7 +165,7 @@ def main():
         print("ÉCHEC : aucune lecture de /events n'a réussi")
         sys.exit(1)
 
-    commands = build_commands(events.values(), window_start, window_end)
+    commands = build_commands(collector.events.values(), window_start, window_end)
     with open(os.path.join(args.run_dir, "commands.csv"), "x", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=COMMAND_FIELDS)
         writer.writeheader()
@@ -127,10 +177,17 @@ def main():
                      "ms", c["created_at"])
         stream.write("command_complete_ms", delay_ms(c["created_at"], c["completed_ack_at"]),
                      "ms", c["created_at"])
-    stream.close("ok", commands=len(commands), polls_ok=polls_ok, polls_failed=polls_failed,
+    complete = not collector.reasons
+    stream.close("ok" if complete else "incomplete",
+                 None if complete else "collecte d'événements possiblement incomplète",
+                 collection_complete=complete, incomplete_reasons=collector.reasons,
+                 commands=len(commands), polls_ok=polls_ok, polls_failed=polls_failed,
                  last_poll_error=last_error)
     print(f"{len(commands)} commandes dans la fenêtre de mesure ; "
           f"{polls_failed} lectures échouées sur {polls_ok + polls_failed}")
+    if not complete:
+        print("ATTENTION : collecte INCOMPLÈTE —", "; ".join(collector.reasons))
+        sys.exit(2)
 
 
 if __name__ == "__main__":

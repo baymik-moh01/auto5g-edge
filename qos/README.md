@@ -62,8 +62,14 @@ python3 qos/scripts/resources.py  --run-dir $D --source-vm vm2
 On VM1 (same `run.json` copied there): `resources.py --source-vm vm1` and
 `commands.py --edge-url <edge_url> --source-vm vm1`. Copy the produced files back into the same run folder.
 
-Every script exits with a **non-zero code** when the measurement fails; values are then left
-empty and the `.meta.json` status is `failed` with the reason. A real 100 % packet loss is a
+Every script exits with a **non-zero code** when the measurement fails (including an iPerf3
+process that exits with an error while printing readable JSON); values are then left
+empty and the `.meta.json` status is `failed` with the reason.
+
+`commands.py` checks that event collection is complete: the API keeps only the last 100 events,
+so consecutive full responses must overlap and already-seen events must not disappear (Edge
+restart). Otherwise the stream status is `incomplete`, the reasons are listed, the exit code is
+**2**, and the analysis reports the command statistics as `INCOMPLETE`. A real 100 % packet loss is a
 valid measurement (status `ok`); a missing interface or an unreachable server is a failure.
 
 ## Analysis
@@ -77,8 +83,8 @@ python3 qos/analysis/analyse.py --results-dir qos/results --out-dir qos/analysis
 |---|---|
 | `per_run.csv` | n, missing, mean, p95, max per run and stream |
 | `per_condition.csv` | repetitions pooled: repetition count, samples, mean, p95 (raw samples), std between runs |
-| `commands.csv` | generated, delivery rate, receipt deadline success (≤ 1000 ms), mean delays |
-| `isolation.csv` | critical probe p95 RTT under load / without load (SL1/SL0, SL2/SL2-NL, SL3/SL3-NL), same Git revision and UE count; N/A if unavailable |
+| `commands.csv` | generated, delivery rate, receipt deadline success (≤ 1000 ms), mean delays, `reliability` (complete / INCOMPLETE) |
+| `isolation.csv` | critical probe p95 RTT under load / without load (SL1/SL0, SL2/SL2-NL, SL3/SL3-NL): **one index per offered load and per probe identity** (Git revision, UE count, UE, source VM, protocol, slice must match the no-load reference); N/A otherwise |
 | `rejected.csv` | failed streams and runs with inconsistent run / scenario / Git revision |
 
 Warm-up: RTT / CPU / RAM samples outside `[start + warmup, start + duration]` are removed using the
@@ -91,9 +97,11 @@ computed only for packets / commands sent or created after the warm-up.
 python3 -m unittest discover -s qos/tests -v
 ```
 
-22 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
-consistency, failure handling (missing interface, unreachable server, invalid iPerf3 JSON),
-repetition count, isolation index, command rates, Edge `/events` with a mock server.
+36 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
+consistency, failure handling (missing interface, unreachable server, invalid iPerf3 JSON,
+iPerf3 non-zero exit code), repetition count, isolation index per offered load and probe
+identity, command rates, event collection completeness (API gaps, history reset),
+Edge `/events` with a mock server.
 
 Local trial: run `start_run.py` with `--results-dir /tmp/qos-local --scenario LOCAL`, local
 `iperf3 -s -p 5201` / `-p 5202` servers, `--target 127.0.0.1`, `--source-vm local`.

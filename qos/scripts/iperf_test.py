@@ -101,6 +101,15 @@ def main():
     except subprocess.TimeoutExpired:
         fail("iperf3 n'a pas terminé à temps")
 
+    # Q11 : un code de sortie non nul est un échec, même si le JSON est lisible
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        try:
+            detail = json.loads(result.stdout).get("error") or detail
+        except (json.JSONDecodeError, AttributeError):
+            pass
+        fail(f"iperf3 a échoué (code {result.returncode}) : {detail}")
+
     try:
         values = parse_iperf_json(result.stdout, args.mode)
     except ValueError as e:

@@ -19,7 +19,7 @@ sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, os.path.join(HERE, "..", "analysis"))
 
 import analyse  # noqa: E402
-from commands import build_commands  # noqa: E402
+from commands import EventCollector, build_commands  # noqa: E402
 from iperf_test import parse_iperf_json  # noqa: E402
 from ping_rtt import loss_after_warmup  # noqa: E402
 
@@ -238,8 +238,8 @@ class ScriptUnitTests(unittest.TestCase):
                          {"A": "COMPLETED", "C": "FAILED"})    # B créé pendant la chauffe
 
 
-class ScriptRunTests(unittest.TestCase):
-    """Lance les vrais scripts sur un essai court (5 s, chauffe 1 s)."""
+class ScriptRunBase(unittest.TestCase):
+    """Prépare un essai court (5 s, chauffe 1 s) pour lancer les vrais scripts."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -262,6 +262,10 @@ class ScriptRunTests(unittest.TestCase):
     def meta(self, stream_id):
         with open(os.path.join(self.run_dir, f"{stream_id}.meta.json")) as f:
             return json.load(f)
+
+
+class ScriptRunTests(ScriptRunBase):
+    """Lance les vrais scripts sur un essai court."""
 
     def test_ping_missing_interface_is_failure_not_loss(self):
         """Q04 : interface absente => échec signalé, pas 100 % de pertes."""
@@ -329,6 +333,196 @@ class ScriptRunTests(unittest.TestCase):
         with open(os.path.join(self.run_dir, "commands-edge.csv")) as f:
             ack = [r for r in csv.DictReader(f) if r["metric"] == "command_ack_ms"]
         self.assertEqual(ack[0]["value"], "300.0")
+
+
+class ReviewTwoTests(unittest.TestCase):
+    """Corrections demandées par la deuxième review (Q11, Q12, Q13)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    # ---------- Q12 : un indice par charge et par identité de sonde ----------
+    def _probe_run(self, run_id, scenario, load, rtt, ue="car01", vm="vm2", rev="abc1234"):
+        d, r = make_run(self.root, run_id, scenario=scenario, load=load, revision=rev)
+        add_stream(d, r, f"probe-icmp-{vm}-{ue}", icmp(vm=vm, ue=ue),
+                   [("rtt_ms", rtt, "ms", s) for s in range(40, 60)], slice_="safety")
+
+    def test_isolation_index_per_offered_load(self):
+        """Cas du relecteur : sans charge 10 ms, 20 Mbit/s -> 20 ms (2.0), 40 Mbit/s -> 40 ms (4.0)."""
+        self._probe_run("SL3-NL-R1", "SL3-NL", 0, 10)
+        self._probe_run("SL3-20M-R1", "SL3", 20, 20)
+        self._probe_run("SL3-40M-R1", "SL3", 40, 40)
+        data, _, _ = analyse.load_results(self.root)
+        tab = row(analyse.isolation_index(data), loaded="SL3")
+        self.assertEqual(dict(zip(tab["load_mbps"], tab["isolation_index"])), {20.0: 2.0, 40.0: 4.0})
+
+    def test_isolation_index_requires_same_ue_identity(self):
+        self._probe_run("SL3-NL-R1", "SL3-NL", 0, 10, ue="car01")
+        self._probe_run("SL3-20M-R1", "SL3", 20, 20, ue="car02")
+        data, _, _ = analyse.load_results(self.root)
+        self.assertEqual(row(analyse.isolation_index(data), loaded="SL3").iloc[0]["isolation_index"], "N/A")
+
+    def test_isolation_index_requires_same_source_vm(self):
+        self._probe_run("SL3-NL-R1", "SL3-NL", 0, 10, vm="vm2")
+        self._probe_run("SL3-20M-R1", "SL3", 20, 20, vm="local")
+        data, _, _ = analyse.load_results(self.root)
+        self.assertEqual(row(analyse.isolation_index(data), loaded="SL3").iloc[0]["isolation_index"], "N/A")
+
+    def test_isolation_index_requires_same_git_revision(self):
+        self._probe_run("SL3-NL-R1", "SL3-NL", 0, 10, rev="aaa1111")
+        self._probe_run("SL3-20M-R1", "SL3", 20, 20, rev="bbb2222")
+        data, _, _ = analyse.load_results(self.root)
+        self.assertEqual(row(analyse.isolation_index(data), loaded="SL3").iloc[0]["isolation_index"], "N/A")
+
+    def test_isolation_index_one_row_per_ue(self):
+        for ue, base in (("car01", 10), ("car02", 5)):
+            self._probe_run(f"SL3-NL-{ue}", "SL3-NL", 0, base, ue=ue)
+            self._probe_run(f"SL3-20M-{ue}", "SL3", 20, base * 3, ue=ue)
+        data, _, _ = analyse.load_results(self.root)
+        tab = row(analyse.isolation_index(data), loaded="SL3")
+        self.assertEqual(dict(zip(tab["ue_id"], tab["isolation_index"])), {"car01": 3.0, "car02": 3.0})
+
+    # ---------- Q13 : complétude de la collecte des événements ----------
+    @staticmethod
+    def _events(ids, start_s=0):
+        return [{"event_id": f"EV-{i}", "timestamp": iso(T0 + timedelta(seconds=start_s + i)),
+                 "type": "COMMAND_CREATED", "command_id": f"C{i}", "vehicle_id": "CAR-01"}
+                for i in ids]
+
+    def test_collection_complete_when_responses_overlap(self):
+        c = EventCollector(cap=5)
+        c.add_response(self._events(range(1, 6)), T0)
+        c.add_response(self._events(range(3, 8)), T0 + timedelta(seconds=1))   # recoupe 3..5
+        self.assertEqual(c.reasons, [])
+        self.assertEqual(len(c.events), 7)
+
+    def test_full_response_without_overlap_is_incomplete(self):
+        c = EventCollector(cap=5)
+        c.add_response(self._events(range(1, 6)), T0)
+        c.add_response(self._events(range(20, 25)), T0 + timedelta(seconds=5))  # trou de 6 à 19
+        self.assertEqual(len(c.reasons), 1)
+
+    def test_history_reset_is_incomplete(self):
+        c = EventCollector(cap=100)
+        c.add_response(self._events(range(1, 4)), T0)
+        c.add_response(self._events(range(1, 2), start_s=50), T0 + timedelta(seconds=60))
+        self.assertEqual(len(c.reasons), 1)
+
+    def test_first_poll_after_window_start_is_incomplete(self):
+        c = EventCollector(cap=100)
+        c.add_response([], T0 + timedelta(seconds=40))
+        c.check_coverage(T0 + timedelta(seconds=30), T0 + timedelta(seconds=140), max_gap=4)
+        self.assertTrue(any("première" in r for r in c.reasons))
+
+    def test_failed_poll_with_proven_continuity_is_complete(self):
+        """Une lecture ratée n'est pas une perte si la suivante recoupe la précédente."""
+        c = EventCollector(cap=5)
+        c.add_response(self._events(range(1, 6)), T0)
+        c.add_response(self._events(range(4, 9)), T0 + timedelta(seconds=3))   # après un échec
+        c.check_coverage(T0 + timedelta(seconds=1), T0 + timedelta(seconds=4), max_gap=4)
+        self.assertEqual(c.reasons, [])
+
+    def _commands_run(self, complete):
+        d, r = make_run(self.root, "SL0-R1")
+        add_stream(d, r, "probe-icmp", icmp(), [("rtt_ms", 10, "ms", 60)])
+        with open(os.path.join(d, "commands.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["run_id", "command_id", "vehicle_id", "created_at",
+                        "received_ack_at", "completed_ack_at", "status"])
+            w.writerow(["SL0-R1", "CMD-1", "CAR-01", iso(T0 + timedelta(seconds=40)),
+                        iso(T0 + timedelta(seconds=40.2)), "", "RECEIVED"])
+        with open(os.path.join(d, "commands-edge.meta.json"), "w") as f:
+            json.dump({"stream_id": "commands-edge", "status": "ok" if complete else "incomplete",
+                       "collection_complete": complete, "incomplete_reasons": [] if complete else ["gap"],
+                       "protocol": "http", "role": "commands", "source_vm": "vm1", "ue_id": "none"}, f)
+        with open(os.path.join(d, "commands-edge.csv"), "w", newline="") as f:
+            csv.DictWriter(f, fieldnames=FIELDS).writeheader()
+
+    def test_incomplete_commands_flagged_in_analysis(self):
+        self._commands_run(complete=False)
+        data, cmds, rejected = analyse.load_results(self.root)
+        out = analyse.command_stats(cmds).iloc[0]
+        self.assertTrue(out["reliability"].startswith("INCOMPLETE"))
+        self.assertTrue(rejected["reason"].str.contains("INCOMPLÈTES").any())
+
+    def test_complete_commands_reported_complete(self):
+        self._commands_run(complete=True)
+        _, cmds, _ = analyse.load_results(self.root)
+        self.assertEqual(analyse.command_stats(cmds).iloc[0]["reliability"], "complete")
+
+
+class ReviewTwoScriptTests(ScriptRunBase):
+    """Q11 et Q13 avec les vrais scripts."""
+
+    def test_iperf_nonzero_exit_with_readable_json_is_failure(self):
+        """Q11 : JSON lisible mais code de sortie 1 => échec, pas de mesure acceptée."""
+        fake_dir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(fake_dir)
+        fake = os.path.join(fake_dir, "iperf3")
+        payload = json.dumps({"end": {"sum_received": {"bits_per_second": 5e6, "jitter_ms": 0.1,
+                                                       "lost_percent": 0.0}}})
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\necho '" + payload + "'\nexit 1\n")
+        os.chmod(fake, 0o755)
+        env = {**os.environ, "PATH": fake_dir + os.pathsep + os.environ["PATH"]}
+        res = subprocess.run([sys.executable, os.path.join(SCRIPTS, "iperf_test.py"),
+                              "--run-dir", self.run_dir, "--server", "127.0.0.1", "--mode", "udp",
+                              "--role", "probe", "--slice", "baseline", "--source-vm", "local"],
+                             capture_output=True, text=True, timeout=60, env=env)
+        self.assertNotEqual(res.returncode, 0)
+        meta = self.meta("probe-udp-local-none-baseline-p5201")
+        self.assertEqual(meta["status"], "failed")
+        with open(os.path.join(self.run_dir, "probe-udp-local-none-baseline-p5201.csv")) as f:
+            self.assertTrue(all(r["value"] == "" for r in csv.DictReader(f)))
+
+    def test_commands_api_gap_marks_incomplete(self):
+        """Q13 : réponses pleines qui ne se recoupent pas => statut incomplete, code 2."""
+        start = datetime.now(timezone.utc) + timedelta(seconds=1)
+        with open(os.path.join(self.run_dir, "run.json")) as f:
+            run = json.load(f)
+        run["start_utc"] = iso(start)
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        counter = {"n": 0}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                counter["n"] += 1
+                if counter["n"] % 2 == 0:                       # coupure de l'API
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                base = counter["n"] * 10                        # 3 nouveaux événements, sans recouvrement
+                events = [{"event_id": f"EV-{base + i}", "type": "COLLISION_RISK",
+                           "vehicle_id": "CAR-01", "command_id": None, "message": "",
+                           "timestamp": iso(start + timedelta(seconds=i))} for i in range(3)]
+                body = json.dumps({"events": events}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            res = self.run_script("commands.py", "--edge-url", f"http://127.0.0.1:{server.server_port}",
+                                  "--source-vm", "local", "--grace", "1", "--poll", "0.5",
+                                  "--event-cap", "3")
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        meta = self.meta("commands-edge")
+        self.assertEqual(meta["status"], "incomplete")
+        self.assertFalse(meta["collection_complete"])
+        self.assertTrue(meta["incomplete_reasons"])
 
 
 if __name__ == "__main__":
