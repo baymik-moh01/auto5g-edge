@@ -170,8 +170,12 @@ def ack(command_id: str, a: Ack):
         c = state.commands.get(command_id)
         if c is None or c["vehicle_id"] != a.vehicle_id:
             raise HTTPException(404, "unknown command or wrong vehicle")
+        body = a.model_dump(mode="json")
         if a.status in c["acked"]:
-            return {"accepted": True}          # doublon exact : idempotent
+            # Doublon identique : idempotent (200). Contenu different : 409.
+            if c["ack_payloads"].get(a.status, body) == body:
+                return {"accepted": True}
+            raise HTTPException(409, "conflicting duplicate ACK")
         cur = c["status"]
         ok = ((a.status == "RECEIVED" and cur == "SENT")
               or (a.status == "COMPLETED" and cur == "RECEIVED")
@@ -180,6 +184,7 @@ def ack(command_id: str, a: Ack):
             raise HTTPException(409, "invalid lifecycle transition")
         c["status"] = a.status
         c["acked"].add(a.status)
+        c["ack_payloads"][a.status] = body
         c[f"{a.status.lower()}_ack_at"] = now_iso()
         state.event(f"COMMAND_{a.status}", c["vehicle_id"], command_id,
                     a.reason or a.status.title())
@@ -235,7 +240,7 @@ def mock_create_command(n: NewCommand):
             "command_id": cid, "vehicle_id": n.vehicle_id, "action": n.action,
             "target_speed_mps": target, "status": "PENDING",
             "created_at": now_iso(), "created_mono": time.monotonic(),
-            "acked": set()}
+            "acked": set(), "ack_payloads": {}}
         state.event("COMMAND_CREATED", n.vehicle_id, cid, f"{n.action} (mock)")
     return {"command_id": cid}
 

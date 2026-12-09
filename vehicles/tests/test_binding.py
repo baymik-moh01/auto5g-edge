@@ -49,3 +49,20 @@ def test_agent_counts_error_when_safety_ip_missing(peer_server):
     ag = VehicleAgent(Vehicle(DEFAULT_VEHICLES["CAR-01"]), url, safety_ip="10.99.99.99")
     ag._send_position("safety")
     assert ag.stats["safety_err"] == 1 and ag.stats["safety_ok"] == 0 and seen == []
+
+
+def test_session_ignores_proxy_environment(peer_server, monkeypatch):
+    """B09 : un proxy defini dans l'environnement ne doit pas contourner le binding."""
+    url, seen = peer_server
+    for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.setenv(var, "http://127.0.0.1:9")        # proxy mort
+    for var in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    # temoin : une session requests ordinaire subit le proxy et echoue
+    with pytest.raises(requests.RequestException):
+        requests.Session().get(url + "/health", timeout=2)
+    # notre session l'ignore, avec ou sans IP source
+    for ip in (None, "127.0.0.2"):
+        s = make_session(ip)
+        assert s.trust_env is False
+        assert s.get(url + "/health", timeout=2).status_code == 200

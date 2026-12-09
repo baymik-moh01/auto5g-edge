@@ -60,6 +60,9 @@ class _BoundAdapter(HTTPAdapter):
 
 def make_session(source_ip: str | None) -> requests.Session:
     s = requests.Session()
+    # Ne jamais utiliser les proxies de l'environnement (HTTP_PROXY, etc.) :
+    # ils pourraient contourner le binding sur IP source (revue PR #5, B09).
+    s.trust_env = False
     adapter = _BoundAdapter(source_ip or None)
     s.mount("http://", adapter)
     s.mount("https://", adapter)
@@ -77,6 +80,10 @@ class _CommandRecord:
     result_speed: float = 0.0
     result_reason: str | None = None
     final_acked: bool = False
+    # Corps des ACK, construits UNE fois puis renvoyes tels quels aux retries
+    # (le serveur rejette en 409 un doublon different de l'original).
+    received_body: dict | None = None
+    final_body: dict | None = None
 
 
 class VehicleAgent:
@@ -194,13 +201,16 @@ class VehicleAgent:
             if rec and rec.result_status is None:
                 rec.result_status, rec.result_speed, rec.result_reason = status, speed, reason
 
-    def _post_ack(self, cid: str, status: str, speed: float,
-                  reason: str | None = None) -> bool:
-        """True si l'ACK est considere comme livre (inutile de le renvoyer)."""
+    def _build_ack(self, status: str, speed: float, reason: str | None = None) -> dict:
         body = {"vehicle_id": self.vehicle.vehicle_id, "status": status,
                 "speed_mps": round(speed, 3), "timestamp": utc_now()}
         if reason:
             body["reason"] = reason
+        return body
+
+    def _post_ack(self, cid: str, body: dict) -> bool:
+        """Envoie un ACK deja construit. True si considere livre (inutile de le renvoyer)."""
+        status = body["status"]
         try:
             r = self._safety_cmd_session.post(
                 f"{self.edge_url}/commands/{cid}/ack", json=body, timeout=HTTP_TIMEOUT_S)
@@ -230,13 +240,16 @@ class VehicleAgent:
                 self._on_command_result_raw(rec.command_id, "FAILED",
                                             self.vehicle.speed, "timeout")
             if not rec.received_acked:
-                rec.received_acked = self._post_ack(rec.command_id, "RECEIVED",
-                                                    self.vehicle.speed)
+                if rec.received_body is None:
+                    rec.received_body = self._build_ack("RECEIVED", self.vehicle.speed)
+                rec.received_acked = self._post_ack(rec.command_id, rec.received_body)
                 if not rec.received_acked:
                     continue
             if rec.result_status and not rec.final_acked:
-                rec.final_acked = self._post_ack(rec.command_id, rec.result_status,
-                                                 rec.result_speed, rec.result_reason)
+                if rec.final_body is None:
+                    rec.final_body = self._build_ack(rec.result_status, rec.result_speed,
+                                                     rec.result_reason)
+                rec.final_acked = self._post_ack(rec.command_id, rec.final_body)
 
     # ------------------------------------------------------------ cycle de vie
     def start(self) -> None:
