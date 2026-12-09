@@ -1,51 +1,93 @@
 # ueransim/ — configurations gNB et UE (Member 2)
 
-Contrats : `contracts/network.md` (PLMN, tranches, DNN, pools). Ces fichiers sont des MODELES : les valeurs `CHANGE_ME_*` viennent du Groupe 1. Ne rien inventer.
+Contrats : `contracts/network.md`.
+Les fichiers de `configs/` sont des modèles publics.
+Les identifiants et secrets d'authentification réels
+sont fournis par le Groupe 1 et conservés dans `private/`.
+
+## Version
+
+UERANSIM v3.3.0 (commit 6bf5a1a9).
 
 ## Fichiers
+
 | Fichier | Usage |
 |---|---|
-| `configs/gnb.yaml` | gNB sur VM2, annonce les deux tranches |
-| `configs/ue-car01-baseline.yaml`, `ue-car02-baseline.yaml` | V1 : une session (Telemetry) |
-| `configs/ue-car01-two-slices.yaml`, `ue-car02-two-slices.yaml` | V2/V3 : sessions Safety + Telemetry |
+| `configs/gnb-baseline.yaml` | V1 : gNB annonçant uniquement Telemetry |
+| `configs/gnb-two-slices.yaml` | V2/V3 : gNB annonçant Telemetry et Safety |
+| `configs/ue-car01-baseline.yaml` | CAR-01 : une session Telemetry |
+| `configs/ue-car02-baseline.yaml` | CAR-02 : une session Telemetry |
+| `configs/ue-car01-two-slices.yaml` | CAR-01 : sessions Safety et Telemetry |
+| `configs/ue-car02-two-slices.yaml` | CAR-02 : sessions Safety et Telemetry |
 
-## Valeurs du contrat deja renseignees
-| Parametre | Valeur |
+## Paramètres réseau
+
+| Paramètre | Valeur |
 |---|---|
 | PLMN / TAC | MCC 001, MNC 01, TAC 1 |
-| Telemetry | SST 1, SD 000001, DNN `auto5g-telemetry` (pool 10.61.0.0/16) |
-| Safety | SST 2, SD 000002, DNN `auto5g-safety` (pool 10.60.0.0/16) |
-| AMF | 192.168.56.10:31412 (proposition du Groupe 1) |
-| IP locales gNB | 192.168.56.20 (VM2, a verifier avec `ip -4 addr`) |
+| Telemetry | SST 1, SD 000001 |
+| DNN Telemetry | auto5g-telemetry |
+| Pool Telemetry | 10.61.0.0/16 |
+| Safety | SST 2, SD 000002 |
+| DNN Safety | auto5g-safety |
+| Pool Safety | 10.60.0.0/16 |
+| AMF externe | 192.168.56.10:31412 SCTP |
+| AMF interne | 38412 SCTP |
+| IP locale gNB | 192.168.56.20 (VM2) |
 
-## A obtenir du Groupe 1
-- SUPI de CAR-01 et CAR-02 (uniques), clef `key`, `op`, type OP ou OPC (en prive).
-- Version d'UERANSIM retenue. Les cles `useNamespace` et `nsNamePrefix` n'existent qu'a partir de la v3.3.0 : avec une version plus ancienne, supprimer ces deux lignes.
-- Information utile pour eux : le gNB annonce `gtpIp` (192.168.56.20) en N3. L'adresse de l'UPF n'est PAS dans la config du gNB, elle est donnee par le Core.
+L'adresse de l'UPF est communiquée par le Core.
+Elle n'est pas configurée directement dans le gNB.
 
-## Secrets
-Le dossier `private/` est ignore par Git. Ne jamais mettre de cle dans `configs/`.
-```bash
-mkdir -p ueransim/private
-cp ueransim/configs/*.yaml ueransim/private/
-# editer les fichiers de private/ et remplacer les CHANGE_ME_*
-grep -rn CHANGE_ME ueransim/private/    # ne doit plus rien afficher
-```
+## Profils privés
 
-## Lancer (VM2, depuis le dossier de UERANSIM compile)
-Ordre : gNB d'abord, puis les UE.
-```bash
-build/nr-gnb -c <depot>/ueransim/private/gnb.yaml
-sudo build/nr-ue -c <depot>/ueransim/private/ue-car01-baseline.yaml
-```
-Premier objectif : un UE, une session (baseline). Ensuite deux sessions, puis deux UE.
+Les profils baseline de CAR-01 et CAR-02 ont été
+fournis par le Groupe 1.
 
-## Resultat attendu (a verifier, pas encore teste)
-- Logs du gNB : connexion NGAP a l'AMF reussie.
-- Logs de l'UE : enregistrement reussi, session PDU etablie, interface `uesimtun*` creee avec une IP du bon pool.
-- Verifier avec `ip -4 addr` et `ip route`.
+Le dossier `private/` est ignoré par Git.
+Ne jamais publier les clés d'authentification.
 
-## Limites
-- Rien ici n'a ete teste avec un vrai Core free5GC.
-- `tunNetmask` est a revoir a l'etape 2.4 : les pools du contrat sont des /16.
-- Modeles verifies uniquement par comparaison avec les exemples officiels de UERANSIM.
+Les profils V2/V3 devront être préparés après
+la configuration de la tranche Safety côté Core.
+
+Vérifier les permissions :
+
+    chmod 600 ueransim/private/ue-*.yaml
+
+## Lancement baseline V1
+
+Depuis le dossier UERANSIM compilé, sur VM2.
+Adapter le chemin du dépôt si nécessaire.
+
+Terminal 1 — gNB :
+
+    build/nr-gnb -c ~/auto5g-edge/ueransim/configs/gnb-baseline.yaml
+
+Terminal 2 — CAR-01 :
+
+    sudo build/nr-ue -c ~/auto5g-edge/ueransim/private/ue-car01-baseline.yaml
+
+Terminal 3 — CAR-02 :
+
+    sudo build/nr-ue -c ~/auto5g-edge/ueransim/private/ue-car02-baseline.yaml
+
+Valider d'abord CAR-01 seul, puis ajouter CAR-02.
+
+## Résultats attendus
+
+- Connexion NGAP du gNB à l'AMF.
+- Authentification et enregistrement des UE.
+- Établissement d'une session PDU par UE en V1.
+- Création des interfaces TUN.
+- Attribution des IP du pool Telemetry.
+- Connectivité via le plan utilisateur 5G.
+
+## État de validation et limites
+
+- UERANSIM v3.3.0 compilé localement.
+- Configurations baseline et two-slices préparées.
+- Profils privés baseline reçus.
+- Intégration réelle avec free5GC encore à réaliser.
+- Routage, isolation et tunNetmask à valider
+  dans la tâche 2.4.
+- Les configurations V2/V3 nécessitent le support
+  de la tranche Safety côté Core.
