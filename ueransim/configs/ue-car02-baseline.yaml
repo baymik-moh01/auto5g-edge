@@ -15,9 +15,9 @@ amf: '8000'
 imei: '356938035643817'
 imeiSv: '3569380356438101'
 
-tunNetmask: '255.255.255.0'          # a revoir a l'etape 2.4 (pools /16)
-useNamespace: false                  # a decider a l'etape 2.4
-nsNamePrefix: 'ueransim'
+tunNetmask: '255.255.255.255'
+useNamespace: false
+tunName: 'car02tun'
 
 gnbSearchList:
   - 127.0.0.1

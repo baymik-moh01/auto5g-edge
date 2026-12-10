@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+
+RAN="auto5g-ran"
+EDGE="auto5g-edge"
+PYTHON="$ROOT/.venv/bin/python"
+EDGE_URL="http://10.200.0.1:8000"
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Usage: sudo $0"
+    exit 1
+fi
+
+if [[ ! -x "$PYTHON" ]]; then
+    echo "Environnement Python introuvable."
+    exit 1
+fi
+
+if [[ ! -f ueransim/private/ue-car01-baseline.yaml ]]; then
+    echo "Configuration privee CAR-01 manquante."
+    exit 1
+fi
+
+TMP="$(mktemp -d)"
+API_PID=""
+LAB_CREATED=0
+
+cleanup() {
+    if [[ -n "$API_PID" ]]; then
+        kill -TERM "$API_PID" 2>/dev/null || true
+        wait "$API_PID" 2>/dev/null || true
+    fi
+
+    if [[ "$LAB_CREATED" -eq 1 ]]; then
+        ip netns exec "$RAN" \
+            python3 ueransim/scripts/configure_routing.py \
+            cleanup --vehicle CAR-01 || true
+
+        ./ueransim/tests/cleanup_lab.sh || true
+    fi
+
+    rm -rf "$TMP"
+}
+
+trap cleanup EXIT
+
+./ueransim/tests/setup_lab.sh
+LAB_CREATED=1
+
+# Retirer les anciennes regles statiques.
+for priority in {100..107}; do
+    ip -n "$RAN" rule del priority "$priority"
+done
+
+for table in {1001..1004}; do
+    ip -n "$RAN" route flush table "$table"
+done
+
+# Retirer les interfaces CAR-01.
+# Le faux UE les recreera au demarrage.
+ip -n "$RAN" link del car01tun0
+ip -n "$RAN" link del car01tun1
+
+mkdir -p "$TMP/build"
+
+cat > "$TMP/build/nr-ue" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+
+cleanup() {
+    ip link del car01tun0 2>/dev/null || true
+}
+
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+
+ip link add car01tun0 type veth \
+    peer name edge-tel0 netns auto5g-edge
+
+ip addr add 10.61.0.1/32 dev car01tun0
+ip link set car01tun0 up
+
+ip -n auto5g-edge addr add \
+    10.61.0.254/32 dev edge-tel0
+
+ip -n auto5g-edge link set edge-tel0 up
+
+ip -n auto5g-edge route replace \
+    10.61.0.1/32 dev edge-tel0
+
+echo "Mock UE: session PDU disponible"
+
+while true; do
+    sleep 1
+done
+MOCK
+
+chmod +x "$TMP/build/nr-ue"
+
+# Lancer la Mock API.
+ip netns exec "$EDGE" "$PYTHON" \
+    -m uvicorn vehicles.mocks.mock_api:app \
+    --host 10.200.0.1 --port 8000 \
+    > "$TMP/api.log" 2>&1 &
+
+API_PID=$!
+
+READY=0
+
+for attempt in {1..20}; do
+    if ip netns exec "$EDGE" \
+        curl --noproxy '*' -fsS \
+        "$EDGE_URL/health" >/dev/null 2>&1; then
+        READY=1
+        break
+    fi
+
+    sleep 1
+done
+
+if [[ "$READY" -ne 1 ]]; then
+    cat "$TMP/api.log"
+    echo "FAIL : Mock API indisponible"
+    exit 1
+fi
+
+echo "[TEST 1] Lancement du vehicule"
+
+STATUS=0
+
+ip netns exec "$RAN" env \
+    UERANSIM_DIR="$TMP" \
+    PYTHON_BIN="$PYTHON" \
+    EDGE_URL="$EDGE_URL" \
+    SESSION_TIMEOUT=10 \
+    timeout --kill-after=10s -s TERM 15s \
+    ./ueransim/scripts/start_vehicle.sh \
+    CAR-01 baseline \
+    > "$TMP/vehicle.log" 2>&1 || STATUS=$?
+
+cat "$TMP/vehicle.log"
+
+if [[ "$STATUS" -ne 124 ]]; then
+    echo "FAIL : arret premature, code $STATUS"
+    exit 1
+fi
+
+echo "[TEST 2] Communication applicative"
+
+"$PYTHON" - "$TMP/vehicle.log" <<'PY'
+import ast
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+
+stats = [
+    ast.literal_eval(line.split(" | ", 1)[1])
+    for line in lines
+    if " | {'telemetry_ok':" in line
+]
+
+assert stats, "Aucun compteur applicatif"
+
+last = stats[-1]
+
+assert last["telemetry_ok"] > 0
+assert last["safety_ok"] > 0
+assert last["telemetry_err"] == 0
+assert last["safety_err"] == 0
+
+print("PASS : communications applicatives sans erreur")
+PY
+
+echo "[TEST 3] Nettoyage automatique"
+
+if ip -n "$RAN" link show car01tun0 >/dev/null 2>&1; then
+    echo "FAIL : interface residuelle"
+    exit 1
+fi
+
+if ip -n "$RAN" -4 rule show | grep -Eq '^20[0-3]:'; then
+    echo "FAIL : regles residuelles"
+    exit 1
+fi
+
+echo "PASS : interface et regles supprimees"
+
+echo
+echo "========================================"
+echo "PASS : cycle de vie du vehicule valide"
+echo "========================================"

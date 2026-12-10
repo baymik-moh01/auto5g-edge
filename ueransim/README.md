@@ -87,7 +87,174 @@ Valider d'abord CAR-01 seul, puis ajouter CAR-02.
 - Configurations baseline et two-slices préparées.
 - Profils privés baseline reçus.
 - Intégration réelle avec free5GC encore à réaliser.
-- Routage, isolation et tunNetmask à valider
-  dans la tâche 2.4.
+- Routage et isolation validés localement avec des interfaces veth.
+- Configuration tunNetmask /32 préparée.
+- Validation sur les véritables interfaces TUN encore nécessaire.
 - Les configurations V2/V3 nécessitent le support
   de la tranche Safety côté Core.
+
+## Lancement automatisé
+
+### Prérequis
+
+- UERANSIM v3.3.0 compilé.
+- Infrastructure free5GC opérationnelle.
+- Configurations UE privées fournies par le groupe 1.
+- Environnement Python `.venv` avec les dépendances des agents.
+- Python 3, iproute2, curl et flock.
+- Adresse IPv4 et port réels de l'API Edge.
+
+### Baseline V1
+
+Les commandes suivantes sont destinées à VM2,
+lors de l'intégration réelle.
+
+Terminal 1 : lancement du gNB.
+
+```bash
+./ueransim/scripts/start_gnb.sh baseline
+```
+
+Terminal 2 : lancement de CAR-01.
+
+```bash
+# Remplacer IP_EDGE et PORT par les valeurs réelles.
+export EDGE_URL="http://IP_EDGE:PORT"
+
+sudo EDGE_URL="$EDGE_URL" \
+    ./ueransim/scripts/start_vehicle.sh CAR-01 baseline
+```
+
+Terminal 3 : lancement de CAR-02.
+
+```bash
+# Remplacer IP_EDGE et PORT par les valeurs réelles.
+export EDGE_URL="http://IP_EDGE:PORT"
+
+sudo EDGE_URL="$EDGE_URL" \
+    ./ueransim/scripts/start_vehicle.sh CAR-02 baseline
+```
+
+Chaque script supervise son UE et son agent Python.
+Un Ctrl+C déclenche leur arrêt et le nettoyage du routage.
+
+### Mode two-slices
+
+Remplacer baseline par two-slices dans les commandes
+précédentes.
+
+Ce mode nécessite les configurations privées suivantes :
+
+- private/ue-car01-two-slices.yaml
+- private/ue-car02-two-slices.yaml
+
+Ces configurations ne sont pas encore disponibles.
+
+## Routage des sessions PDU
+
+Le routage automatique d'UERANSIM est désactivé
+avec l'option --no-routing-config.
+
+Les interfaces TUN sont identifiées dynamiquement
+par leur préfixe et leur pool IPv4.
+
+| Véhicule | Préfixe |
+|----------|---------|
+| CAR-01 | car01tun |
+| CAR-02 | car02tun |
+
+| Tranche | Pool IPv4 |
+|---------|-----------|
+| Telemetry | 10.61.0.0/16 |
+| Safety | 10.60.0.0/16 |
+
+En mode baseline, tous les flux utilisent Telemetry.
+
+En mode two-slices, les flux Safety Position,
+Commands et ACK utilisent Safety, tandis que
+Telemetry utilise sa session dédiée.
+
+### Tables et priorités réservées
+
+| Véhicule | Tranche | Table | Lookup | Prohibit |
+|----------|---------|-------|--------|----------|
+| CAR-01 | Telemetry | 2001 | 200 | 201 |
+| CAR-01 | Safety | 2002 | 202 | 203 |
+| CAR-02 | Telemetry | 2003 | 204 | 205 |
+| CAR-02 | Safety | 2004 | 206 | 207 |
+
+Les règles prohibit empêchent le fallback vers
+Management lorsque la route dédiée est absente.
+
+Les configurations installées sont enregistrées
+dans /run/auto5g, avec isolation par namespace réseau.
+
+## Scripts disponibles
+
+| Script | Responsabilité |
+|--------|----------------|
+| start_gnb.sh | Lancement du gNB |
+| start_vehicle.sh | Supervision UE et agent |
+| discover_sessions.py | Découverte des sessions |
+| configure_routing.py | Configuration et nettoyage |
+| check_routes.py | Vérification du chemin vers Edge |
+
+## Tests locaux reproductibles
+
+Les tests utilisent des namespaces Linux et des
+interfaces veth. Ils ne nécessitent pas free5GC.
+
+```bash
+sudo ./ueransim/tests/test_routing.sh
+sudo ./ueransim/tests/test_vehicle_lifecycle.sh
+```
+
+Le second test nécessite l'environnement Python
+et la présence du fichier privé CAR-01 baseline.
+Le faux UE ne lit pas les identifiants de ce fichier.
+
+Les tests créent et suppriment leurs ressources
+réseau de simulation. Ne pas les exécuter pendant
+une autre utilisation du laboratoire local.
+
+### Résultats obtenus
+
+- 72 tests Python des véhicules réussis.
+- Six scénarios automatisés de routage réussis.
+- Séparation locale des flux des deux véhicules.
+- Fonctionnement simultané des deux agents.
+- Fonctionnement applicatif en mode baseline.
+- Protection fail-closed des quatre chemins.
+- Commande SLOW_DOWN et ACK via Safety.
+- Cycle de lancement et d'arrêt CAR-01 validé
+  avec UE simulé et Mock API.
+- Nettoyage des règles et interfaces validé.
+
+## Limitations et intégration restante
+
+Les tests locaux ne constituent pas une validation
+du protocole 5G ni du plan utilisateur free5GC.
+
+Restent à valider sur l'infrastructure réelle :
+
+- Connexion NGAP du gNB à l'AMF.
+- Enregistrement des deux UE.
+- Établissement des sessions PDU.
+- Trafic utilisateur via UPF et N6.
+- Communication avec l'API Edge réelle.
+- Commandes automatiques et ACK.
+- Séparation effective des deux tranches.
+
+La reconnexion automatique des sessions n'est pas
+implémentée. En cas de perte de session, un arrêt
+et un redémarrage du véhicule sont nécessaires.
+
+Une interruption brutale pendant la configuration
+du routage peut nécessiter un nettoyage manuel.
+
+EDGE_URL doit actuellement contenir une adresse IPv4.
+
+Les tables et priorités réservées doivent être libres
+sur VM2 avant le lancement. Les règles réseau
+existantes ne doivent pas interférer avec celles
+du projet.
