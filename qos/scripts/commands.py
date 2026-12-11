@@ -74,8 +74,13 @@ class EventCollector:
             self.reasons.append("dernière lecture réussie trop tôt avant la fin de la collecte")
 
 
+# Les proxys de l'environnement (HTTP_PROXY...) sont ignorés : comme pour les agents
+# véhicules, la requête doit aller directement à l'Edge, sans détour.
+NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def fetch_events(edge_url, timeout=2):
-    with urllib.request.urlopen(f"{edge_url.rstrip('/')}/events", timeout=timeout) as r:
+    with NO_PROXY_OPENER.open(f"{edge_url.rstrip('/')}/events", timeout=timeout) as r:
         data = json.load(r)
     return data["events"]
 

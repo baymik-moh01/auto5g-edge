@@ -59,6 +59,9 @@ python3 qos/scripts/iperf_test.py --run-dir $D --server <iperf_n6_ip> --port 520
 python3 qos/scripts/resources.py  --run-dir $D --source-vm vm2
 ```
 
+If the UEs run in network namespaces (`useNamespace: true` in the UERANSIM configs; currently
+`false`), start the VM2 tools inside the UE namespace: `sudo ip netns exec <namespace> python3 ...`.
+
 On VM1 (same `run.json` copied there): `resources.py --source-vm vm1` and
 `commands.py --edge-url <edge_url> --source-vm vm1`. Copy the produced files back into the same run folder.
 
@@ -97,11 +100,11 @@ computed only for packets / commands sent or created after the warm-up.
 python3 -m unittest discover -s qos/tests -v
 ```
 
-36 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
+37 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
 consistency, failure handling (missing interface, unreachable server, invalid iPerf3 JSON,
 iPerf3 non-zero exit code), repetition count, isolation index per offered load and probe
 identity, command rates, event collection completeness (API gaps, history reset),
-Edge `/events` with a mock server.
+Edge `/events` with a mock server, environment proxies ignored.
 
 Local trial: run `start_run.py` with `--results-dir /tmp/qos-local --scenario LOCAL`, local
 `iperf3 -s -p 5201` / `-p 5202` servers, `--target 127.0.0.1`, `--source-vm local`.

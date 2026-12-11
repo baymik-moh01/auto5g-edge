@@ -479,6 +479,42 @@ class ReviewTwoScriptTests(ScriptRunBase):
         with open(os.path.join(self.run_dir, "probe-udp-local-none-baseline-p5201.csv")) as f:
             self.assertTrue(all(r["value"] == "" for r in csv.DictReader(f)))
 
+    def test_commands_ignores_proxy_environment(self):
+        """Un proxy défini dans l'environnement ne doit pas détourner les lectures de /events."""
+        start = datetime.now(timezone.utc) + timedelta(seconds=1)
+        with open(os.path.join(self.run_dir, "run.json")) as f:
+            run = json.load(f)
+        run["start_utc"] = iso(start)
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps({"events": []}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = {k: v for k, v in os.environ.items() if k.lower() != "no_proxy"}
+        env.update(HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")   # proxy mort
+        try:
+            res = subprocess.run([sys.executable, os.path.join(SCRIPTS, "commands.py"),
+                                  "--run-dir", self.run_dir, "--edge-url",
+                                  f"http://127.0.0.1:{server.server_port}", "--source-vm", "local",
+                                  "--grace", "1", "--poll", "0.5"],
+                                 capture_output=True, text=True, timeout=60, env=env)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.meta("commands-edge")["polls_failed"], 0)
+
     def test_commands_api_gap_marks_incomplete(self):
         """Q13 : réponses pleines qui ne se recoupent pas => statut incomplete, code 2."""
         start = datetime.now(timezone.utc) + timedelta(seconds=1)
