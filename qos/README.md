@@ -48,9 +48,14 @@ Measurement scripts use only the Python standard library; `analyse.py` needs pan
 python3 qos/scripts/start_run.py --run-id SL1-2UE-30M-R1 --scenario SL1 \
   --git-revision <deployed_rev> --repetition 1 --ue-count 2 --load-mbps 30
 
+# UE interfaces are named car01tun<N> / car02tun<N> (UERANSIM tunName prefix); the slice is
+# given by the address pool (10.61.0.0/16 Telemetry, 10.60.0.0/16 Safety). Use the Member 2
+# discovery script ueransim/scripts/discover_sessions.py (see ueransim/README.md) or
+# `ip -br -4 addr | grep tun` to get the interface and address of each session.
+
 # 2. Within 20 s, start every tool of the run (they wait for the common start time)
 D=qos/results/SL1-2UE-30M-R1
-python3 qos/scripts/ping_rtt.py   --run-dir $D --target <edge_n6_ip> --interface uesimtun0 \
+python3 qos/scripts/ping_rtt.py   --run-dir $D --target <edge_n6_ip> --interface car01tun0 \
   --slice baseline --source-vm vm2 --ue-id car01
 python3 qos/scripts/iperf_test.py --run-dir $D --server <iperf_n6_ip> --port 5201 --bind <car01_ip> \
   --mode udp --bitrate 1M --role probe --slice baseline --source-vm vm2 --ue-id car01
@@ -72,7 +77,15 @@ empty and the `.meta.json` status is `failed` with the reason.
 `commands.py` checks that event collection is complete: the API keeps only the last 100 events,
 so consecutive full responses must overlap and already-seen events must not disappear (Edge
 restart). Otherwise the stream status is `incomplete`, the reasons are listed, the exit code is
-**2**, and the analysis reports the command statistics as `INCOMPLETE`. A real 100 % packet loss is a
+**2**, and the analysis reports the command statistics as `INCOMPLETE`.
+
+`commands.py` also records the resolution of the Edge timestamps (`timestamp_resolution`).
+If the Edge writes whole seconds (`2026-12-15T10:00:05Z`), a 150 ms delay can appear as 0 or
+1000 ms: the script exits with code **2**, the per-run command delays are excluded, and the
+analysis reports `LOW_RESOLUTION 1 s` and leaves the 1000 ms deadline success empty (N/A).
+The Edge should write milliseconds (`2026-12-15T10:00:05.123Z`).
+
+Exit codes: 0 = reliable measurement, 1 = failure, 2 = completed with a warning. A real 100 % packet loss is a
 valid measurement (status `ok`); a missing interface or an unreachable server is a failure.
 
 ## Analysis
@@ -86,7 +99,7 @@ python3 qos/analysis/analyse.py --results-dir qos/results --out-dir qos/analysis
 |---|---|
 | `per_run.csv` | n, missing, mean, p95, max per run and stream |
 | `per_condition.csv` | repetitions pooled: repetition count, samples, mean, p95 (raw samples), std between runs |
-| `commands.csv` | generated, delivery rate, receipt deadline success (≤ 1000 ms), mean delays, `reliability` (complete / INCOMPLETE) |
+| `commands.csv` | generated, delivery rate, receipt deadline success (≤ 1000 ms), mean delays, `reliability` (complete / INCOMPLETE / LOW_RESOLUTION) |
 | `isolation.csv` | critical probe p95 RTT under load / without load (SL1/SL0, SL2/SL2-NL, SL3/SL3-NL): **one index per offered load and per probe identity** (Git revision, UE count, UE, source VM, protocol, slice must match the no-load reference); N/A otherwise |
 | `rejected.csv` | failed streams and runs with inconsistent run / scenario / Git revision |
 
@@ -100,11 +113,12 @@ computed only for packets / commands sent or created after the warm-up.
 python3 -m unittest discover -s qos/tests -v
 ```
 
-37 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
+41 regression tests: warm-up exclusion, VM / protocol / role separation, Git revision
 consistency, failure handling (missing interface, unreachable server, invalid iPerf3 JSON,
 iPerf3 non-zero exit code), repetition count, isolation index per offered load and probe
 identity, command rates, event collection completeness (API gaps, history reset),
-Edge `/events` with a mock server, environment proxies ignored.
+Edge `/events` with a mock server, environment proxies ignored, Edge timestamps
+without milliseconds.
 
 Local trial: run `start_run.py` with `--results-dir /tmp/qos-local --scenario LOCAL`, local
 `iperf3 -s -p 5201` / `-p 5202` servers, `--target 127.0.0.1`, `--source-vm local`.

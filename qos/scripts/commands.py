@@ -20,11 +20,20 @@ La collecte est marquée "incomplete" (statut du .meta.json, code de sortie 2) s
     ou la dernière arrive trop tôt avant la fin de la collecte.
 Une lecture échouée n'est pas en soi une perte : la continuité est vérifiée
 à la lecture réussie suivante.
+
+Résolution des horodatages : si l'Edge écrit l'heure à la seconde près
+(2026-12-15T10:00:05Z, sans millisecondes), un délai de 150 ms peut apparaître
+comme 0 ou 1000 ms. Le .meta.json indique alors timestamp_resolution = "s",
+le script sort avec le code 2 et l'analyse ne calcule pas le respect de l'échéance.
+
+Codes de sortie : 0 = collecte fiable, 1 = échec, 2 = terminé avec avertissement
+(collecte incomplète et/ou horodatages à la seconde).
 """
 import argparse
 import csv
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -77,6 +86,18 @@ class EventCollector:
 # Les proxys de l'environnement (HTTP_PROXY...) sont ignorés : comme pour les agents
 # véhicules, la requête doit aller directement à l'Edge, sans détour.
 NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+FRACTION = re.compile(r"T\d{2}:\d{2}:\d{2}\.\d+")
+
+
+def timestamp_resolution(events):
+    """'ms' si au moins un horodatage a des fractions de seconde, 's' sinon,
+    None s'il n'y a aucun événement pour en juger."""
+    stamps = [e["timestamp"] for e in events if e.get("timestamp")]
+    if not stamps:
+        return None
+    return "ms" if any(FRACTION.search(t) for t in stamps) else "s"
 
 
 def fetch_events(edge_url, timeout=2):
@@ -183,15 +204,24 @@ def main():
         stream.write("command_complete_ms", delay_ms(c["created_at"], c["completed_ack_at"]),
                      "ms", c["created_at"])
     complete = not collector.reasons
+    resolution = timestamp_resolution(collector.events.values())
     stream.close("ok" if complete else "incomplete",
                  None if complete else "collecte d'événements possiblement incomplète",
                  collection_complete=complete, incomplete_reasons=collector.reasons,
+                 timestamp_resolution=resolution,
                  commands=len(commands), polls_ok=polls_ok, polls_failed=polls_failed,
                  last_poll_error=last_error)
     print(f"{len(commands)} commandes dans la fenêtre de mesure ; "
           f"{polls_failed} lectures échouées sur {polls_ok + polls_failed}")
+    warning = False
     if not complete:
         print("ATTENTION : collecte INCOMPLÈTE —", "; ".join(collector.reasons))
+        warning = True
+    if resolution == "s":
+        print("ATTENTION : horodatages de l'Edge à la SECONDE — délais en ms imprécis, "
+              "échéance de 1000 ms non mesurable")
+        warning = True
+    if warning:
         sys.exit(2)
 
 

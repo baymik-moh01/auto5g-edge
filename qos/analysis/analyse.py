@@ -55,6 +55,11 @@ def load_results(results_dir):
                                  "reason": "statistiques de commandes INCOMPLÈTES : "
                                            + "; ".join(meta.get("incomplete_reasons", []))})
                 continue
+            if meta.get("role") == "commands" and meta.get("timestamp_resolution") == "s":
+                rejected.append({"run_id": run["run_id"], "stream_id": sid,
+                                 "reason": "délais de commandes à la seconde près : exclus des "
+                                           "statistiques par essai (voir commands.csv)"})
+                continue
             if meta.get("status") != "ok":
                 rejected.append({"run_id": run["run_id"], "stream_id": sid,
                                  "reason": f"mesure {meta.get('status')} : {meta.get('error')}"})
@@ -92,11 +97,14 @@ def load_results(results_dir):
         if os.path.exists(cmd_path):
             cmd = pd.read_csv(cmd_path, dtype=str).fillna("")
             cmd_meta_path = os.path.join(run_dir, "commands-edge.meta.json")
-            complete = False                 # sans preuve de complétude : non fiable
+            complete, resolution = False, None   # sans preuve de complétude : non fiable
             if os.path.exists(cmd_meta_path):
                 with open(cmd_meta_path) as f:
-                    complete = json.load(f).get("collection_complete", False) is True
+                    cmd_meta = json.load(f)
+                complete = cmd_meta.get("collection_complete", False) is True
+                resolution = cmd_meta.get("timestamp_resolution")
             cmd["collection_complete"] = complete
+            cmd["timestamp_resolution"] = resolution or "unknown"
             for key in CONDITION_KEYS + ["repetition"]:
                 cmd[key] = run[key]
             commands.append(cmd)
@@ -143,16 +151,29 @@ def command_stats(cmds):
     cmds["delivered"] = cmds["ack_ms"].notna()
     cmds["on_time"] = cmds["ack_ms"] <= DEADLINE_MS
     cmds["incomplete_run"] = cmds["run_id"].where(~cmds["collection_complete"].astype(bool))
+    if "timestamp_resolution" not in cmds:
+        cmds["timestamp_resolution"] = "unknown"
+    cmds["low_res_run"] = cmds["run_id"].where(cmds["timestamp_resolution"] == "s")
     out = cmds.groupby(CONDITION_KEYS, dropna=False).agg(
         repetitions=("repetition", "nunique"), generated=("command_id", "count"),
         delivered=("delivered", "sum"), on_time=("on_time", "sum"),
         ack_ms_mean=("ack_ms", "mean"), complete_ms_mean=("complete_ms", "mean"),
-        incomplete_runs=("incomplete_run", "nunique"))
+        incomplete_runs=("incomplete_run", "nunique"),
+        low_resolution_runs=("low_res_run", "nunique"))
     out["delivery_rate_pct"] = 100 * out["delivered"] / out["generated"]
     out["deadline_success_pct"] = 100 * out["on_time"] / out["generated"]
-    # Q13 : une condition avec au moins un essai incomplet n'est pas présentée comme fiable
-    out["reliability"] = out["incomplete_runs"].map(
-        lambda n: "complete" if n == 0 else f"INCOMPLETE ({n} run(s))")
+    # Horodatages à la seconde : l'échéance de 1000 ms n'est pas mesurable
+    out.loc[out["low_resolution_runs"] > 0, "deadline_success_pct"] = float("nan")
+
+    def reliability(r):
+        flags = []
+        if r["incomplete_runs"]:
+            flags.append(f"INCOMPLETE ({r['incomplete_runs']} run(s))")
+        if r["low_resolution_runs"]:
+            flags.append(f"LOW_RESOLUTION 1 s ({r['low_resolution_runs']} run(s))")
+        return "; ".join(flags) or "complete"
+
+    out["reliability"] = out.apply(reliability, axis=1)
     return out.round(1).reset_index()
 
 

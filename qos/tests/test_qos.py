@@ -19,7 +19,7 @@ sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, os.path.join(HERE, "..", "analysis"))
 
 import analyse  # noqa: E402
-from commands import EventCollector, build_commands  # noqa: E402
+from commands import EventCollector, build_commands, timestamp_resolution  # noqa: E402
 from iperf_test import parse_iperf_json  # noqa: E402
 from ping_rtt import loss_after_warmup  # noqa: E402
 
@@ -559,6 +559,111 @@ class ReviewTwoScriptTests(ScriptRunBase):
         self.assertEqual(meta["status"], "incomplete")
         self.assertFalse(meta["collection_complete"])
         self.assertTrue(meta["incomplete_reasons"])
+
+
+class TimestampResolutionTests(unittest.TestCase):
+    """Horodatages de l'Edge à la seconde (format de edge/app/services/store.py)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_resolution_detection(self):
+        ms = [{"timestamp": "2026-12-15T10:00:05.123Z"}]
+        sec = [{"timestamp": "2026-12-15T10:00:05Z"}, {"timestamp": "2026-12-15T10:00:06Z"}]
+        self.assertEqual(timestamp_resolution(ms), "ms")
+        self.assertEqual(timestamp_resolution(sec), "s")
+        self.assertEqual(timestamp_resolution(sec + ms), "ms")
+        self.assertIsNone(timestamp_resolution([]))
+
+    def _run(self, resolution):
+        d, r = make_run(self.root, "SL0-R1")
+        add_stream(d, r, "probe-icmp", icmp(), [("rtt_ms", 10, "ms", 60)])
+        with open(os.path.join(d, "commands.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["run_id", "command_id", "vehicle_id", "created_at",
+                        "received_ack_at", "completed_ack_at", "status"])
+            w.writerow(["SL0-R1", "CMD-1", "CAR-01", "2026-12-01T10:00:40Z",
+                        "2026-12-01T10:00:41Z", "", "RECEIVED"])
+        meta = {"stream_id": "commands-edge", "status": "ok", "collection_complete": True,
+                "incomplete_reasons": [], "timestamp_resolution": resolution,
+                "protocol": "http", "role": "commands", "source_vm": "vm1", "ue_id": "none"}
+        with open(os.path.join(d, "commands-edge.meta.json"), "w") as f:
+            json.dump(meta, f)
+        with open(os.path.join(d, "commands-edge.csv"), "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS)
+            w.writeheader()
+            w.writerow({"run_id": "SL0-R1", "scenario": "SL0", "git_revision": "abc1234",
+                        "ue_count": 2, "slice": "safety", "load_mbps": 0,
+                        "metric": "command_ack_ms", "value": "1000.0", "unit": "ms",
+                        "timestamp_utc": "2026-12-01T10:00:40Z"})
+
+    def test_low_resolution_flagged_and_deadline_not_computed(self):
+        self._run("s")
+        data, cmds, rejected = analyse.load_results(self.root)
+        out = analyse.command_stats(cmds).iloc[0]
+        self.assertIn("LOW_RESOLUTION", out["reliability"])
+        self.assertTrue(pd_isnan(out["deadline_success_pct"]))
+        self.assertEqual(out["delivery_rate_pct"], 100.0)       # la livraison reste mesurable
+        self.assertFalse((data["metric"] == "command_ack_ms").any())
+        self.assertTrue(rejected["reason"].str.contains("seconde").any())
+
+    def test_millisecond_resolution_kept(self):
+        self._run("ms")
+        data, cmds, _ = analyse.load_results(self.root)
+        out = analyse.command_stats(cmds).iloc[0]
+        self.assertEqual(out["reliability"], "complete")
+        self.assertEqual(out["deadline_success_pct"], 100.0)     # reçu en 1000 ms pile : <= échéance
+        self.assertTrue((data["metric"] == "command_ack_ms").any())
+
+
+def pd_isnan(x):
+    return x != x
+
+
+class TimestampResolutionScriptTests(ScriptRunBase):
+    def test_commands_with_second_resolution_edge_warns(self):
+        """Même format que edge/app/services/store.py : '%Y-%m-%dT%H:%M:%SZ'."""
+        start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=2)
+        with open(os.path.join(self.run_dir, "run.json")) as f:
+            run = json.load(f)
+        run["start_utc"] = iso(start)
+        with open(os.path.join(self.run_dir, "run.json"), "w") as f:
+            json.dump(run, f)
+        sec = lambda s: (start + timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        events = {"events": [
+            {"event_id": "EV-001", "timestamp": sec(2), "type": "COMMAND_CREATED",
+             "vehicle_id": "CAR-01", "command_id": "CMD-001", "message": "SLOW_DOWN created"},
+            {"event_id": "EV-002", "timestamp": sec(3), "type": "COMMAND_RECEIVED",
+             "vehicle_id": "CAR-01", "command_id": "CMD-001", "message": "received"}]}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(events).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            res = self.run_script("commands.py", "--edge-url", f"http://127.0.0.1:{server.server_port}",
+                                  "--source-vm", "local", "--grace", "1", "--poll", "0.5")
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("SECONDE", res.stdout)
+        meta = self.meta("commands-edge")
+        self.assertEqual(meta["timestamp_resolution"], "s")
+        self.assertTrue(meta["collection_complete"])
 
 
 if __name__ == "__main__":

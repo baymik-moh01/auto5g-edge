@@ -47,9 +47,11 @@ The repetition number is also recorded explicitly in `run.json`.
 1. Group 1 confirms the deployed configuration (V1, V2 or V3) and freezes the network.
 2. Record the deployed Git revision (short hash synced by Argo CD); it is passed once to `start_run.py`.
 3. Check clock synchronisation of VM1 and VM2 (`timedatectl`).
-4. On VM2, identify UE interfaces and addresses: `ip -br addr | grep uesimtun`
-   (Safety pool 10.60.0.0/16, Telemetry pool 10.61.0.0/16).
-5. Check UPF traversal: `sudo tcpdump -i <uesimtun> icmp` while a test ping runs,
+4. On VM2, identify UE interfaces and addresses with the Member 2 script
+   `ueransim/scripts/discover_sessions.py` or `ip -br -4 addr | grep tun`:
+   interfaces `car01tun<N>` / `car02tun<N>`, slice given by the pool
+   (Safety 10.60.0.0/16, Telemetry 10.61.0.0/16).
+5. Check UPF traversal: `sudo tcpdump -i car01tun0 icmp` while a test ping runs,
    and a capture on the UPF/N6 side by Group 1. No measurement on the management LAN.
 6. Check the iPerf3 servers on N6 (one port per simultaneous flow, e.g. 5201 probe, 5202 load) is reachable from the UE interface.
 
@@ -62,7 +64,9 @@ The repetition number is also recorded explicitly in `run.json`.
    - **competing load** (role `load`, SL1/SL2/SL3 only) from the Telemetry session;
    - **CPU/RAM** on VM1 and on VM2 (separate streams);
    - **command delays** on VM1 (`commands.py`), which keeps polling 15 s after the end.
-3. Check every exit code; a failed stream is re-run, never replaced by 0.
+3. Check every exit code (0 ok, 1 failure, 2 warning); a failed stream is re-run, never replaced by 0.
+   A warning from `commands.py` (incomplete collection or Edge timestamps in whole seconds)
+   is reported with the results.
 
 TCP throughput is measured in separate runs, without competing load.
 Wait ~10 s between runs; reset the vehicle scenario between runs.
@@ -100,3 +104,4 @@ Local test data is labelled `LOCAL` and is not stored in `qos/results/`.
 - [ ] Group 1: measurement time windows
 - [ ] Member 2: binding of probes to Safety / Telemetry interfaces
 - [ ] Group 1: confirm `GET /events` is reachable from VM1 for `commands.py`
+- [ ] Group 1: Edge event timestamps with milliseconds (`feature/edge-server` currently writes whole seconds)
