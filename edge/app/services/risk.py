@@ -23,10 +23,10 @@ def evaluate_risk():
     sa, sb = a["safety_sample"], b["safety_sample"]
     da, db = remaining(sa), remaining(sb)
 
+    if db <= 0 and (a["slowed"] or a.get("maybe_slowed")):
+        create_command("CAR-01", "RESUME")  # CAR-02 cleared the conflict point
+        return
     if a["slowed"]:
-        if db <= 0:  # CAR-02 cleared the conflict point
-            create_command("CAR-01", "RESUME")
-            a["slowed"] = False
         return
 
     if da > 0 and db > 0 and sa.speed_mps > 0 and sb.speed_mps > 0:  # zero speed safe
@@ -34,4 +34,3 @@ def evaluate_risk():
         if ta <= 5 and tb <= 5 and abs(ta - tb) < 2:
             create_command("CAR-01", "SLOW_DOWN",
                            f"Conflict predicted (t1={ta:.1f}s, t2={tb:.1f}s)")
-            a["slowed"] = True

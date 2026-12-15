@@ -2,7 +2,7 @@
 from fastapi import HTTPException
 
 from .store import (ACTIVE_STATUSES, COMPLETION_TIMEOUT_S, RECEIPT_TIMEOUT_S,
-                    TARGET_SPEED, add_event, commands, iso, now)
+                    TARGET_SPEED, add_event, commands, iso, now, state)
 
 
 def public(c):
@@ -27,8 +27,21 @@ def create_command(vehicle_id, action, risk_msg=None):
     add_event("COMMAND_CREATED", vehicle_id, f"{action} created", cid)
 
 
+def update_control(c):
+    """Update the car's control state from what really happened to a command."""
+    v = state.get(c["vehicle_id"])
+    if v is None:
+        return
+    if c["status"] == "COMPLETED":
+        v["slowed"] = c["action"] != "RESUME"
+        v["maybe_slowed"] = False
+    elif c["action"] != "RESUME" and "dispatched" in c["_times"]:
+        v["maybe_slowed"] = True  # failed, but the car may have started braking
+
+
 def fail_command(c, reason):
     c["status"] = "FAILED"
+    update_control(c)
     add_event("COMMAND_FAILED", c["vehicle_id"], reason, c["command_id"])
 
 
@@ -83,5 +96,7 @@ def apply_ack(command_id, ack):
         fail_command(c, ack.reason or "vehicle execution error")
         return
     c["status"] = ack.status
+    if ack.status == "COMPLETED":
+        update_control(c)
     verb = "received" if ack.status == "RECEIVED" else f"{c['action']} completed"
     add_event(f"COMMAND_{ack.status}", c["vehicle_id"], verb, command_id)
