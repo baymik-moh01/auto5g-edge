@@ -61,10 +61,12 @@ The documentation base revision is 25c85d1.
 This reference does not necessarily identify
 the exact deployed Argo CD revision.
 
+For historical reproduction at revision 25c85d1, the gNB template was named `gnb.yaml`. On the updated branch use `gnb-baseline.yaml` (single slice); the two-slice template is separate. The following commands target the updated branch. For exact historical reproduction use a separate worktree at 25c85d1.
+
 Verify the required files:
 
 ```bash
-ls -l ueransim/configs/gnb.yaml
+ls -l ueransim/configs/gnb-baseline.yaml
 ls -l ueransim/configs/ue-car01-baseline.yaml
 ls -l ueransim/configs/ue-car02-baseline.yaml
 
@@ -407,7 +409,7 @@ installation unnecessarily.
 
 The tracked templates are:
 
-    ueransim/configs/gnb.yaml
+    ueransim/configs/gnb-baseline.yaml
     ueransim/configs/ue-car01-baseline.yaml
     ueransim/configs/ue-car02-baseline.yaml
 
@@ -417,8 +419,8 @@ from the repository root:
 ```bash
 install -d -m 700 ueransim/private
 
-cp -n ueransim/configs/gnb.yaml \
-  ueransim/private/
+cp -n ueransim/configs/gnb-baseline.yaml \
+  ueransim/private/gnb.yaml
 
 cp -n ueransim/configs/ue-car01-baseline.yaml \
   ueransim/private/

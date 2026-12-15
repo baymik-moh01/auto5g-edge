@@ -1,0 +1,28 @@
+name: UERANSIM and vehicles CI
+on:
+  push:
+    paths: ['ueransim/**', 'vehicles/**', '.github/workflows/ueransim-ci.yaml']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iproute2 util-linux curl
+          python -m venv .venv
+          .venv/bin/python -m pip install -r vehicles/requirements.txt
+      - name: Validate UERANSIM and vehicles
+        run: bash ueransim/tests/validate.sh

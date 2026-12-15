@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 
 import argparse
+import fcntl
+import ipaddress
+import tempfile
+from contextlib import contextmanager
 import json
 import os
 import subprocess
@@ -42,139 +46,142 @@ def state_file(vehicle):
     return directory / f"{vehicle.lower()}-routing.json"
 
 
-def cleanup(vehicle):
-    os.environ["LC_ALL"] = "C"
-    path = state_file(vehicle)
-
-    if not path.exists():
-        print(f"{vehicle}: aucune configuration enregistree")
-        return
-
-    commands = json.loads(path.read_text())
-
-    for command in reversed(commands):
-        result = subprocess.run(
-            ["ip", *map(str, command)],
-            capture_output=True,
-            text=True,
-        )
-
-        if result.returncode != 0:
-            error = result.stderr.strip()
-
-            missing = any(message in error for message in (
-                "No such process",
-                "No such file or directory",
-                "Cannot find device",
-                "FIB table does not exist",
-            ))
-
-            if not missing:
-                print(
-                    f"Nettoyage incomplet : {error}",
-                    file=sys.stderr,
-                )
-                raise RuntimeError(
-                    "Fichier d'etat conserve pour diagnostic"
-                )
-
-        commands.pop()
-        path.write_text(json.dumps(commands, indent=2))
-
-    path.unlink()
-    print(f"{vehicle}: routage supprime")
+@contextmanager
+def routing_lock(vehicle):
+    with (state_file(vehicle).parent / "routing.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
-def configure(vehicle, mode):
-    path = state_file(vehicle)
+def save(path, commands):
+    # Write-ahead journal: durable replacement in the same directory.
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".routing-")
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(commands, stream, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+        sync_directory(path.parent)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 
-    if path.exists():
-        raise RuntimeError(
-            f"{vehicle}: configuration deja enregistree"
-        )
 
-    sessions = discover(vehicle, mode)
+def sync_directory(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
-    slices = (
-        ["telemetry"]
-        if mode == "baseline"
-        else ["telemetry", "safety"]
+
+def remove(command):
+    result = subprocess.run(
+        ["ip", *map(str, command)], capture_output=True, text=True,
+        env={**os.environ, "LC_ALL": "C"},
     )
+    if result.returncode and not any(message in result.stderr for message in (
+        "No such process", "No such file or directory",
+        "Cannot find device", "FIB table does not exist",
+    )):
+        raise RuntimeError(f"Nettoyage incomplet: {result.stderr.strip()}")
 
-    # Refuser les conflits avant toute modification.
+
+def recover(path):
+    commands = json.loads(path.read_text())
+    while commands:
+        remove(commands[-1])
+        commands.pop()
+        save(path, commands)
+    path.unlink()
+    sync_directory(path.parent)
+
+
+def cleanup(vehicle):
+    with routing_lock(vehicle):
+        path = state_file(vehicle)
+        if path.exists():
+            recover(path)
+            print(f"{vehicle}: routage supprime")
+        else:
+            print(f"{vehicle}: aucune configuration enregistree")
+
+
+def may_match(rule, source):
+    # Conservative: unknown selectors and inverted rules are conflicts.
+    if rule.get("not") or rule.get("invert"):
+        return True
+    src = rule.get("src", "all")
+    if src == "all":
+        return True
+    try:
+        return ipaddress.ip_address(source) in ipaddress.ip_network(src, strict=False)
+    except ValueError:
+        return True
+
+
+def preflight(vehicle, sessions, slices):
     rules = read_ip("-4", "rule", "show")
-
     for table, priority in TABLES[vehicle].values():
         for rule in rules:
             if rule.get("priority") in (priority, priority + 1):
-                raise RuntimeError(
-                    f"Priorite deja utilisee : {rule['priority']}"
-                )
-
-        routes = subprocess.run(
+                raise RuntimeError(f"Priorite deja utilisee: {rule['priority']}")
+            if str(rule.get("table")) == str(table):
+                raise RuntimeError(f"Table deja referencee: {table}")
+        result = subprocess.run(
             ["ip", "-4", "route", "show", "table", str(table)],
-            capture_output=True,
-            text=True,
+            capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"},
         )
+        if result.returncode and "FIB table does not exist" not in result.stderr:
+            raise RuntimeError(result.stderr.strip())
+        if result.stdout.strip():
+            raise RuntimeError(f"Table deja utilisee: {table}")
+    for name in slices:
+        source = sessions[name]["ip"]
+        _, priority = TABLES[vehicle][name]
+        for rule in rules:
+            if rule.get("priority", 0) >= priority:
+                continue
+            if (rule.get("priority") == 0 and rule.get("table") == "local"
+                    and rule.get("src", "all") == "all"
+                    and set(rule) <= {"priority", "src", "table", "protocol"}):
+                continue
+            if may_match(rule, source):
+                raise RuntimeError(f"Regle prioritaire potentiellement conflictuelle: {rule}")
 
-        if routes.stdout.strip():
-            raise RuntimeError(f"Table deja utilisee : {table}")
 
-    installed = []
-
-    try:
-        for slice_name in slices:
-            session = sessions[slice_name]
-            source = session["ip"] + "/32"
-            iface = session["interface"]
-
-            table, priority = TABLES[vehicle][slice_name]
-
-            # Installer la protection avant la route.
-            ip("-4", "rule", "add",
-               "priority", priority + 1,
-               "from", source, "prohibit")
-
-            installed.append((
-                "-4", "rule", "del",
-                "priority", priority + 1,
-                "from", source, "prohibit"
-            ))
-
-            ip("-4", "route", "add",
-               "default", "dev", iface,
-               "table", table)
-
-            installed.append((
-                "-4", "route", "del",
-                "default", "dev", iface,
-                "table", table
-            ))
-
-            ip("-4", "rule", "add",
-               "priority", priority,
-               "from", source, "lookup", table)
-
-            installed.append((
-                "-4", "rule", "del",
-                "priority", priority,
-                "from", source, "lookup", table
-            ))
-
-            print(
-                f"{vehicle} | {slice_name} | "
-                f"{source} | {iface} | table {table}"
-            )
-
-        path.write_text(json.dumps(installed, indent=2))
-
-    except Exception:
-        for command in reversed(installed):
-            subprocess.run(
-                ["ip", *map(str, command)],
-                check=False,
-            )
-        raise
+def configure(vehicle, mode):
+    with routing_lock(vehicle):
+        path = state_file(vehicle)
+        if path.exists():
+            raise RuntimeError(f"{vehicle}: etat existant; lancer cleanup")
+        sessions = discover(vehicle, mode)
+        slices = ["telemetry"] if mode == "baseline" else ["telemetry", "safety"]
+        preflight(vehicle, sessions, slices)
+        commands = []
+        save(path, commands)
+        try:
+            for name in slices:
+                source = sessions[name]["ip"] + "/32"
+                iface = sessions[name]["interface"]
+                table, priority = TABLES[vehicle][name]
+                operations = [
+                    ("rule", "priority", priority + 1, "from", source, "prohibit"),
+                    ("route", "default", "dev", iface, "table", table),
+                    ("rule", "priority", priority, "from", source, "lookup", table),
+                ]
+                for kind, *args in operations:
+                    commands.append(["-4", kind, "del", *args])
+                    save(path, commands)
+                    ip("-4", kind, "add", *args)
+                print(f"{vehicle} | {name} | {source} | {iface} | table {table}")
+        except BaseException:
+            try:
+                recover(path)
+            except Exception as exc:
+                raise RuntimeError(f"Rollback incomplet; journal conserve: {path}: {exc}") from exc
+            raise
 
 
 def main():

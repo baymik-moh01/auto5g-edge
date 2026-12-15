@@ -14,6 +14,9 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
+exec 8>/run/auto5g-test-lab.lock
+flock -n 8 || { echo "Un autre test utilise le laboratoire."; exit 1; }
+
 ran() {
     ip netns exec "$NS" "$@"
 }
@@ -30,14 +33,16 @@ check() {
 }
 
 cleanup() {
+    [[ $(stat -Lc %i /run/netns/auto5g-ran 2>/dev/null) == "$RAN_ID" && $(stat -Lc %i /run/netns/auto5g-edge 2>/dev/null) == "$EDGE_ID" ]] || { echo "Namespaces modifies : nettoyage refuse" >&2; return 1; }
     routing cleanup --vehicle CAR-01 || true
     routing cleanup --vehicle CAR-02 || true
     "$ROOT/ueransim/tests/cleanup_lab.sh"
 }
 
-# Repartir d'un laboratoire propre.
-"$ROOT/ueransim/tests/cleanup_lab.sh"
+ # Refuser tout laboratoire preexistant.
 "$ROOT/ueransim/tests/setup_lab.sh"
+RAN_ID=$(stat -Lc %i /run/netns/auto5g-ran)
+EDGE_ID=$(stat -Lc %i /run/netns/auto5g-edge)
 
 trap cleanup EXIT
 

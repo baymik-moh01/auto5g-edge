@@ -16,12 +16,18 @@ for ns in "$RAN" "$EDGE"; do
     fi
 done
 
-trap 'ip netns del "$RAN" 2>/dev/null || true
-      ip netns del "$EDGE" 2>/dev/null || true' ERR
-
-# Création des namespaces
+CREATED=()
+rollback() {
+    local ns
+    for ns in "${CREATED[@]}"; do
+        ip netns del "$ns" || echo "Nettoyage incomplet : $ns" >&2
+    done
+}
+trap rollback ERR
 ip netns add "$RAN"
+CREATED+=("$RAN")
 ip netns add "$EDGE"
+CREATED+=("$EDGE")
 
 for ns in "$RAN" "$EDGE"; do
     ip -n "$ns" link set lo up

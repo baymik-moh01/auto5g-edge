@@ -19,12 +19,22 @@ if [[ ! -x "$PYTHON" ]]; then
     exit 1
 fi
 
-if [[ ! -f ueransim/private/ue-car01-baseline.yaml ]]; then
-    echo "Configuration privee CAR-01 manquante."
-    exit 1
-fi
+exec 8>/run/auto5g-test-lab.lock
+flock -n 8 || { echo "Un autre test utilise le laboratoire."; exit 1; }
 
 TMP="$(mktemp -d)"
+# Le faux UE ne lit pas le profil : aucun secret ni profil reel requis.
+printf '%s\n' '# Mock UE only; not a real subscriber profile' 'mock: true' > "$TMP/dummy-ue.yaml"
+chmod 600 "$TMP/dummy-ue.yaml"
+chmod 755 "$TMP"
+cat > "$TMP/agent-python" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'Agent actual uid: %s\n' "$(id -u)"
+[[ $(id -u) -ne 0 ]]
+exec "$REAL_AGENT_PYTHON" "$@"
+WRAPPER
+chmod 755 "$TMP/agent-python"
 API_PID=""
 LAB_CREATED=0
 
@@ -34,7 +44,7 @@ cleanup() {
         wait "$API_PID" 2>/dev/null || true
     fi
 
-    if [[ "$LAB_CREATED" -eq 1 ]]; then
+    if [[ "$LAB_CREATED" -eq 1 ]] && [[ $(stat -Lc %i /run/netns/auto5g-ran 2>/dev/null) == "$RAN_ID" && $(stat -Lc %i /run/netns/auto5g-edge 2>/dev/null) == "$EDGE_ID" ]]; then
         ip netns exec "$RAN" \
             python3 ueransim/scripts/configure_routing.py \
             cleanup --vehicle CAR-01 || true
@@ -49,6 +59,8 @@ trap cleanup EXIT
 
 ./ueransim/tests/setup_lab.sh
 LAB_CREATED=1
+RAN_ID=$(stat -Lc %i /run/netns/auto5g-ran)
+EDGE_ID=$(stat -Lc %i /run/netns/auto5g-edge)
 
 # Retirer les anciennes regles statiques.
 for priority in {100..107}; do
@@ -133,10 +145,12 @@ STATUS=0
 
 ip netns exec "$RAN" env \
     UERANSIM_DIR="$TMP" \
-    PYTHON_BIN="$PYTHON" \
+    UE_CONFIG="$TMP/dummy-ue.yaml" \
+    PYTHON_BIN="$TMP/agent-python" \
+    REAL_AGENT_PYTHON="$PYTHON" \
     EDGE_URL="$EDGE_URL" \
     SESSION_TIMEOUT=10 \
-    timeout --kill-after=10s -s TERM 15s \
+    timeout --kill-after=25s -s TERM 15s \
     ./ueransim/scripts/start_vehicle.sh \
     CAR-01 baseline \
     > "$TMP/vehicle.log" 2>&1 || STATUS=$?
@@ -148,6 +162,7 @@ if [[ "$STATUS" -ne 124 ]]; then
     exit 1
 fi
 
+grep -Eq "^Agent actual uid: [1-9][0-9]*$" "$TMP/vehicle.log"
 echo "[TEST 2] Communication applicative"
 
 "$PYTHON" - "$TMP/vehicle.log" <<'PY'

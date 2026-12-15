@@ -29,13 +29,19 @@ if [[ $EUID -ne 0 ]]; then
     exit 1
 fi
 
+AGENT_USER="${SUDO_USER:-}"
+if [[ -z "$AGENT_USER" || "$(id -u "$AGENT_USER")" -eq 0 ]]; then
+    AGENT_USER="nobody"
+fi
+AGENT_UID="$(id -u "$AGENT_USER")"
+AGENT_GID="$(id -g "$AGENT_USER")"
 USER_HOME="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"
 
 UERANSIM_DIR="${UERANSIM_DIR:-$USER_HOME/UERANSIM}"
 UE_BIN="$UERANSIM_DIR/build/nr-ue"
 PYTHON="${PYTHON_BIN:-$ROOT/.venv/bin/python}"
 
-CONFIG="$ROOT/ueransim/private/ue-${CAR}-${MODE}.yaml"
+CONFIG="${UE_CONFIG:-$ROOT/ueransim/private/ue-${CAR}-${MODE}.yaml}"
 
 EDGE_URL="${EDGE_URL:-}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-60}"
@@ -73,7 +79,10 @@ UE_PID=""
 AGENT_PID=""
 ROUTING_CONFIGURED=0
 
+source "$SCRIPTS/process_helpers.sh"
+
 cleanup() {
+    local status=$? failed=0
     trap - EXIT
     trap '' INT TERM
 
@@ -81,8 +90,7 @@ cleanup() {
 
     # 1. Arreter le trafic applicatif.
     if [[ -n "$AGENT_PID" ]]; then
-        kill -TERM "$AGENT_PID" 2>/dev/null || true
-        wait "$AGENT_PID" 2>/dev/null || true
+        stop_process "$AGENT_PID" || failed=1
     fi
 
     # 2. Nettoyer le routage avant de supprimer les TUN.
@@ -90,16 +98,18 @@ cleanup() {
         if ! python3 "$SCRIPTS/configure_routing.py" \
             cleanup --vehicle "$VEHICLE"; then
             echo "Attention : nettoyage du routage incomplet."
+            failed=1
         fi
     fi
 
     # 3. Arreter UERANSIM.
     if [[ -n "$UE_PID" ]]; then
-        kill -TERM "$UE_PID" 2>/dev/null || true
-        wait "$UE_PID" 2>/dev/null || true
+        stop_process "$UE_PID" || failed=1
     fi
 
+    if (( failed )); then exit 1; fi
     echo "$VEHICLE arrete."
+    exit "$status"
 }
 
 trap cleanup EXIT
@@ -188,7 +198,10 @@ done
 # Demarrer l'agent.
 cd "$ROOT"
 
-"$PYTHON" vehicles/src/agent.py \
+echo "Agent user: $AGENT_USER (uid=$AGENT_UID)"
+setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --init-groups \
+    --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+    "$PYTHON" vehicles/src/agent.py \
     --vehicle "$VEHICLE" \
     --edge-url "$EDGE_URL" \
     --telemetry-ip "$TELEMETRY_IP" \

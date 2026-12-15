@@ -205,13 +205,10 @@ Les tests utilisent des namespaces Linux et des
 interfaces veth. Ils ne nécessitent pas free5GC.
 
 ```bash
-sudo ./ueransim/tests/test_routing.sh
-sudo ./ueransim/tests/test_vehicle_lifecycle.sh
+./ueransim/tests/validate.sh
 ```
 
-Le second test nécessite l'environnement Python
-et la présence du fichier privé CAR-01 baseline.
-Le faux UE ne lit pas les identifiants de ce fichier.
+Le second test nécessite l'environnement Python, mais aucun profil privé : il génère une configuration fictive.
 
 Les tests créent et suppriment leurs ressources
 réseau de simulation. Ne pas les exécuter pendant
@@ -249,8 +246,9 @@ La reconnexion automatique des sessions n'est pas
 implémentée. En cas de perte de session, un arrêt
 et un redémarrage du véhicule sont nécessaires.
 
-Une interruption brutale pendant la configuration
-du routage peut nécessiter un nettoyage manuel.
+Le journal atomique permet de reprendre un nettoyage interrompu avec `sudo python3 ueransim/scripts/configure_routing.py cleanup --vehicle CAR-01` dans le même namespace. Les modifications concurrentes externes restent hors du verrou.
+
+L’agent tourne sous l’utilisateur sudo (ou nobody si lancé directement en root), sans capacités Linux. Le dépôt et le Python doivent être accessibles à cet utilisateur. Les processus directs reçoivent TERM puis KILL si nécessaire ; un processus bloqué dans le noyau peut nécessiter une intervention.
 
 EDGE_URL doit actuellement contenir une adresse IPv4.
 
