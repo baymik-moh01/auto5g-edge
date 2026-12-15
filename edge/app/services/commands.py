@@ -60,28 +60,26 @@ def apply_ack(command_id, ack):
     c = commands.get(command_id)
     if c is None or c["vehicle_id"] != ack.vehicle_id:
         raise HTTPException(404, "unknown command")
-    cur = c["status"]
 
-    if ack.status == "RECEIVED":
-        if cur in ("PENDING", "FAILED"):
-            raise HTTPException(409, "invalid transition")
-        if cur == "SENT":
-            c["status"] = "RECEIVED"
-            add_event("COMMAND_RECEIVED", c["vehicle_id"], "received", command_id)
-        # RECEIVED/COMPLETED already: duplicate ACK, idempotent
+    # Retransmission: the same ACK status was already accepted (E02)
+    body = ack.model_dump()
+    acks = c.setdefault("_acks", {})
+    if ack.status in acks:
+        if acks[ack.status] == body:
+            return  # exact duplicate: OK, nothing changes
+        raise HTTPException(409, "conflicting duplicate ACK")
 
-    elif ack.status == "COMPLETED":
-        if cur in ("PENDING", "FAILED"):
-            raise HTTPException(409, "invalid transition")
-        if cur == "SENT":
-            add_event("COMMAND_RECEIVED", c["vehicle_id"], "received", command_id)
-        if cur != "COMPLETED":
-            c["status"] = "COMPLETED"
-            add_event("COMMAND_COMPLETED", c["vehicle_id"],
-                      f"{c['action']} completed", command_id)
+    # New ACK: only these transitions are legal (E01)
+    allowed_from = {"RECEIVED": ("SENT",),
+                    "COMPLETED": ("RECEIVED",),
+                    "FAILED": ("SENT", "RECEIVED")}
+    if c["status"] not in allowed_from[ack.status]:
+        raise HTTPException(409, "invalid transition")
 
-    else:  # FAILED
-        if cur in ("PENDING", "COMPLETED"):
-            raise HTTPException(409, "invalid transition")
-        if cur != "FAILED":
-            fail_command(c, ack.reason or "vehicle execution error")
+    acks[ack.status] = body
+    if ack.status == "FAILED":
+        fail_command(c, ack.reason or "vehicle execution error")
+        return
+    c["status"] = ack.status
+    verb = "received" if ack.status == "RECEIVED" else f"{c['action']} completed"
+    add_event(f"COMMAND_{ack.status}", c["vehicle_id"], verb, command_id)
