@@ -22,7 +22,7 @@ def create_command(vehicle_id, action, risk_msg=None):
     commands[cid] = {
         "command_id": cid, "vehicle_id": vehicle_id, "action": action,
         "target_speed_mps": TARGET_SPEED[action], "status": "PENDING",
-        "created_at": iso(t), "_created": t,
+        "created_at": iso(t), "_created": t, "_times": {},
     }
     add_event("COMMAND_CREATED", vehicle_id, f"{action} created", cid)
 
@@ -51,6 +51,7 @@ def dispatch(vehicle_id):
     for c in commands.values():
         if c["vehicle_id"] == vehicle_id and c["status"] in ("PENDING", "SENT"):
             c["status"] = "SENT"
+            c["_times"].setdefault("dispatched", now())
             out.append(public(c))
     return out
 
@@ -77,6 +78,7 @@ def apply_ack(command_id, ack):
         raise HTTPException(409, "invalid transition")
 
     acks[ack.status] = body
+    c["_times"][ack.status.lower()] = now()
     if ack.status == "FAILED":
         fail_command(c, ack.reason or "vehicle execution error")
         return

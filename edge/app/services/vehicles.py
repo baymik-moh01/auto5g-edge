@@ -26,6 +26,7 @@ def ingest(stream, s):
 
 
 def snapshot():
+    expire_commands()
     t = now()
     out = []
     for vid, v in state.items():
