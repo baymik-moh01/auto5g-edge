@@ -1,0 +1,26 @@
+name: Edge CI
+on:
+  pull_request:
+    paths: ["edge/**", "dashboard/**", ".dockerignore", ".github/workflows/edge-ci.yaml"]
+  push:
+    branches: [main]
+    paths: ["edge/**", "dashboard/**", ".dockerignore", ".github/workflows/edge-ci.yaml"]
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r edge/requirements-dev.txt
+      - run: python -m pytest -q edge/tests
+      - run: docker build -f edge/Dockerfile -t auto5g-edge .
+      - name: Smoke test
+        run: |
+          docker run -d --name edge -p 8000:8000 auto5g-edge
+          curl --fail --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health
+      - if: failure()
+        run: docker logs edge
