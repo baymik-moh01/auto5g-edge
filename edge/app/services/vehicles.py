@@ -1,4 +1,6 @@
 """Position ingestion (both streams) and the dashboard snapshot."""
+from datetime import timezone
+
 from fastapi import HTTPException
 
 from .commands import expire_commands
@@ -17,7 +19,10 @@ def ingest(stream, s):
         return {"accepted": True}  # duplicate / out of order: ok, no overwrite
     v["seq"][stream] = s.sequence
     v["rx"][stream] = t            # freshness tracked per stream, on Edge clock
-    v["sample"], v["update"] = s, t
+    # Display the sample with the newest vehicle timestamp, from either stream
+    ts = s.timestamp if s.timestamp.tzinfo else s.timestamp.replace(tzinfo=timezone.utc)
+    if v.get("ts") is None or ts >= v["ts"]:
+        v["ts"], v["sample"], v["update"] = ts, s, t
     if stream == "safety":
         v["safety_sample"] = s
         expire_commands()
