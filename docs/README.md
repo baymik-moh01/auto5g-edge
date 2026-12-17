@@ -110,6 +110,8 @@ during Phases 5 and 6.
 | [Reproduction guide](phase-6-reproduction-guide.md) | Application deployment and integration procedures |
 | [Recovery and incidents](integration/phase-6-recovery-and-incidents.md) | Incidents, recovery and operational limitations |
 
+[Final Phase 6 closure note](phase-6-closure.md)
+
 ### Phase 6 implementation status
 
 | Objective | Status |
@@ -134,9 +136,9 @@ during Phases 5 and 6.
 | Existing Edge Service preservation | Validated |
 | Post-GitOps position requests | 902 successful, 0 reported errors |
 | Controlled vehicle shutdown | Validated |
-| Official vehicle synchronization integration | PR #13 pending |
+| Official vehicle synchronization integration | Validated and merged |
 | Infrastructure stability | Not fully established |
-| Phase acceptance | Technically validated; formal closure pending |
+| Phase acceptance | Functional acceptance completed |
 
 The Phase 6 experimental results were collected
 on December 17, 2026.
@@ -150,8 +152,8 @@ packet delivery ratios or deterministic latency.
 The successful two-vehicle experiment used a locally
 validated synchronization variant.
 
-The corresponding official vehicle launcher correction
-remains pending in PR #13.
+The official vehicle launcher correction was independently
+validated and merged through PR #13 at revision 8a87e71.
 
 ## 8. Integration contracts
 
@@ -243,7 +245,6 @@ Remaining limitations include:
 - In-memory Edge application state.
 - Single baseline PDU session per vehicle.
 - Manual GitOps synchronization.
-- Pending official vehicle synchronization correction.
 - No established long-duration availability guarantee.
 - No validated differentiated network QoS.
 
