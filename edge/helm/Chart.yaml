@@ -1,0 +1,6 @@
+apiVersion: v2
+name: auto5g-edge
+description: Edge computing service for Auto5G vehicle coordination
+type: application
+version: 0.1.0
+appVersion: "baseline-v1"
