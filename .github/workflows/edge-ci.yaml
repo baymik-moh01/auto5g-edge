@@ -1,0 +1,97 @@
+name: Edge CI
+
+on:
+  pull_request:
+    paths:
+      - "edge/**"
+      - "dashboard/**"
+      - ".dockerignore"
+      - ".github/workflows/edge-ci.yaml"
+
+  push:
+    branches: [main]
+    paths:
+      - "edge/**"
+      - "dashboard/**"
+      - ".dockerignore"
+      - ".github/workflows/edge-ci.yaml"
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: ghcr.io/baymik-moh01/auto5g-edge
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: pip install -r edge/requirements-dev.txt
+
+      - name: Run Edge tests
+        run: python -m pytest -q edge/tests
+
+      - name: Build Edge image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -f edge/Dockerfile \
+            -t auto5g-edge:${GITHUB_SHA} .
+
+      - name: Smoke test
+        run: |
+          docker run -d \
+            --name edge \
+            -p 127.0.0.1:8000:8000 \
+            auto5g-edge:${GITHUB_SHA}
+
+          curl --fail \
+            --retry 10 \
+            --retry-delay 1 \
+            --retry-all-errors \
+            http://127.0.0.1:8000/health
+
+      - name: Print container logs on failure
+        if: failure()
+        run: docker logs edge || true
+
+      - name: Remove smoke test container
+        if: always()
+        run: docker rm -f edge || true
+
+      - name: Authenticate to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" |
+            docker login ghcr.io \
+              --username "$GITHUB_ACTOR" \
+              --password-stdin
+
+      - name: Publish validated image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker tag \
+            auto5g-edge:${GITHUB_SHA} \
+            ${IMAGE_NAME}:${GITHUB_SHA}
+
+          docker push ${IMAGE_NAME}:${GITHUB_SHA}
+
+          echo "Published image: ${IMAGE_NAME}:${GITHUB_SHA}" \
+            >> "$GITHUB_STEP_SUMMARY"

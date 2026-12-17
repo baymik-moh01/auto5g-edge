@@ -1,0 +1,11 @@
+# ignore everything, then allow only what the image needs
+*
+!edge/__init__.py
+!edge/requirements.txt
+!edge/app
+!dashboard
+**/__pycache__
+**/*.pyc
+**/.env*
+**/*.key
+**/*.pem

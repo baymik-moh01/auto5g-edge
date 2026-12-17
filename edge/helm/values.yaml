@@ -1,0 +1,21 @@
+replicaCount: 1
+
+image:
+  repository: auto5g-edge
+  tag: review-444a1cf
+  digest: ""
+  pullPolicy: Never
+
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 8000
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
