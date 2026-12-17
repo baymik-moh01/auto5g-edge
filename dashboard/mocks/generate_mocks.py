@@ -1,7 +1,9 @@
 """Génère mocks/normal|conflict|slowdown.json (données SYNTHÉTIQUES, schéma exact de GET /vehicles et GET /events)."""
 import json, datetime as dt
 T0 = dt.datetime(2026, 12, 1, 10, 0, 0, tzinfo=dt.timezone.utc)
-iso = lambda t: (T0 + dt.timedelta(seconds=t)).strftime("%Y-%m-%dT%H:%M:%SZ")
+def iso(t):  # millisecondes conservées (pas de timestamps dupliqués à 500 ms)
+    d = T0 + dt.timedelta(seconds=t)
+    return d.strftime("%Y-%m-%dT%H:%M:%S.") + f"{d.microsecond // 1000:03d}Z"
 DT, N = 0.5, 41  # 20 s, une image par 500 ms
 
 def scenario(name):
@@ -27,10 +29,13 @@ def scenario(name):
                         evs.append(dict(event_id="EV-004", timestamp=iso(t), type="COMMAND_COMPLETED", vehicle_id="CAR-01", command_id="CMD-001", message="Target speed reached"))
         if i:
             c1x = min(200.0, c1x + v1 * DT); c2y = min(200.0, c2y + v2 * DT)
+            if c1x >= 200.0: v1 = 0.0   # arrêt à la limite de la carte
+            if c2y >= 200.0: v2 = 0.0
         s1 = "SLOWING" if (cmd and cmd["status"] != "COMPLETED") else "MOVING"
+        if c1x >= 200.0: s1 = "STOPPED"
         base = dict(battery=85, safety_active=True, telemetry_active=True, last_update=iso(t))
         veh = [dict(vehicle_id="CAR-01", x=round(c1x, 1), y=100.0, speed_mps=round(v1, 2), direction="EAST", status=s1, last_command=cmd and dict(cmd), **base),
-               dict(vehicle_id="CAR-02", x=100.0, y=round(c2y, 1), speed_mps=v2, direction="NORTH", status="MOVING", last_command=None, **base)]
+               dict(vehicle_id="CAR-02", x=100.0, y=round(c2y, 1), speed_mps=v2, direction="NORTH", status="STOPPED" if c2y >= 200.0 else "MOVING", last_command=None, **base)]
         frames.append(dict(vehicles=dict(vehicles=veh), events=dict(events=[dict(e) for e in evs])))
     return dict(_synthetic=True, frames=frames)
 
