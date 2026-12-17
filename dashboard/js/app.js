@@ -10,7 +10,7 @@ const q = new URLSearchParams(location.search).get('mock');
 let source = SOURCES.includes(q) ? q : 'live';
 const framesCache = {};
 let frameIdx = 0, timer = null;
-let gen = 0, busy = false;   // gen : change à chaque sélection de source ; busy : une requête en cours
+let gen = 0, inflight = null;   // gen : change à chaque sélection de source ; inflight : requête de polling en cours
 const view = {};             // vehicle_id -> état affiché
 let events = [];
 let apiUp = true;
@@ -24,45 +24,42 @@ function el(tag, cls, text) {
   return e;
 }
 
-async function getJSON(url) {
-  const ctl = new AbortController();
-  const to = setTimeout(() => ctl.abort(), 1500);
-  try {
-    const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    return await r.json();
-  } finally { clearTimeout(to); }
+async function getJSON(url, signal) {
+  const r = await fetch(url, { signal, cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  return await r.json();
 }
 
-async function fetchSnapshots(src) {
+// Toutes les requêtes d'un cycle partagent un même AbortController : au premier échec ou au délai
+// (1,5 s), les autres sont annulées. fetchSnapshots ne se termine qu'une fois TOUTES les requêtes réglées.
+async function fetchSnapshots(src, ctl) {
+  const get = u => getJSON(u, ctl.signal).catch(err => { ctl.abort(); throw err; });
   if (src === 'live') {
-    const [v, e] = await Promise.all([getJSON('/vehicles'), getJSON('/events')]);
-    if (!Array.isArray(v.vehicles) || !Array.isArray(e.events)) throw new Error('schéma invalide');
-    return { vehicles: v.vehicles, events: e.events };
+    const [v, e] = await Promise.allSettled([get('/vehicles'), get('/events')]);
+    if (v.status !== 'fulfilled' || e.status !== 'fulfilled') throw new Error('échec de requête');
+    if (!Array.isArray(v.value.vehicles) || !Array.isArray(e.value.events)) throw new Error('schéma invalide');
+    return { vehicles: v.value.vehicles, events: e.value.events };
   }
-  if (!framesCache[src]) framesCache[src] = (await getJSON(`mocks/${src}.json`)).frames;
+  if (!framesCache[src]) framesCache[src] = (await get(`mocks/${src}.json`)).frames;
   const frames = framesCache[src];
   const f = frames[frameIdx % frames.length];
   return { vehicles: f.vehicles.vehicles, events: f.events.events };
 }
 
 async function poll() {
-  if (busy) return;                  // D06 : jamais deux requêtes en parallèle
-  busy = true;
-  const myGen = gen, src = source;
-  try {
-    const snap = await fetchSnapshots(src);
-    if (myGen !== gen) return;       // D06 : réponse d'une ancienne source -> ignorée
-    if (src !== 'live') frameIdx++;
-    setApi(true);
-    ingest(snap.vehicles);           // D08 : un snapshot réussi remplace tout
-    events = snap.events;
-  } catch (err) {
-    if (myGen !== gen) return;
-    setApi(false);                   // échec : on conserve le dernier état connu
-  } finally {
-    if (myGen === gen) busy = false;
-  }
+  if (inflight) return;                      // D06 : jamais deux cycles en parallèle
+  const myGen = gen, src = source, ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), 1500);
+  const st = inflight = { done: fetchSnapshots(src, ctl).then(snap => ({ snap }), err => ({ err })) };
+  const res = await st.done;                 // requêtes réglées (réponse, erreur ou annulation)
+  clearTimeout(to);
+  if (inflight === st) inflight = null;
+  if (myGen !== gen) return;                 // D06 : résultat d'une ancienne source -> ignoré
+  if (res.err) { setApi(false); renderPanels(); return; }   // échec : dernier état conservé
+  if (src !== 'live') frameIdx++;
+  setApi(true);
+  ingest(res.snap.vehicles);                 // D08 : un snapshot réussi remplace tout
+  events = res.snap.events;
   renderPanels();
 }
 
@@ -98,8 +95,11 @@ function alertText() {
   t += '. ';
   if (!risk.command_id) return t + 'Aucune commande associée.';
   const owner = Object.values(view).map(s => s.data.last_command).find(c => c && c.command_id === risk.command_id);
-  t += owner ? `Commande ${owner.command_id} : ${owner.action} – ${owner.status}.` : `Commande ${risk.command_id} (statut non disponible).`;
-  return t;
+  if (owner) return t + `Commande ${owner.command_id} : ${owner.action} – ${owner.status}.`;
+  // last_command a changé : dernier statut connu d'après les événements reçus d'Edge
+  const hist = [...events].reverse().find(e => e.command_id === risk.command_id && e.type.startsWith('COMMAND_'));
+  return t + (hist ? `Commande ${risk.command_id} : dernier événement ${hist.type} (${hist.timestamp.slice(11, 19)} UTC).`
+                   : `Commande ${risk.command_id} (aucun statut reçu).`);
 }
 
 function renderPanels() {
@@ -166,15 +166,20 @@ function draw() {
   requestAnimationFrame(draw);
 }
 
-function start() {
+async function start() {
+  const my = ++gen;                          // invalide immédiatement les résultats en attente
   clearInterval(timer);
-  gen++; busy = false;                       // D06 : invalide toute requête en cours
   for (const k in view) delete view[k];
-  events = []; frameIdx = 0; apiUp = true;
+  events = []; apiUp = true;
   $('source').value = source;
   $('api-state').textContent = '…'; $('api-state').className = 'pill';
   renderPanels();
-  poll(); timer = setInterval(poll, POLL_MS);
+  if (inflight) await inflight.done;         // D06 : attendre que la requête en cours soit réglée
+  if (my !== gen) return;                    // une sélection plus récente a pris le relais
+  frameIdx = 0;
+  await poll();
+  if (my !== gen) return;
+  timer = setInterval(poll, POLL_MS);
 }
 $('source').addEventListener('change', e => { source = e.target.value; start(); });
 start(); requestAnimationFrame(draw);
