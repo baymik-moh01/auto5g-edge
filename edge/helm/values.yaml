@@ -3,7 +3,10 @@ replicaCount: 1
 image:
   repository: auto5g-edge
   tag: review-444a1cf
+  digest: ""
   pullPolicy: Never
+
+imagePullSecrets: []
 
 service:
   type: ClusterIP

@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: auto5g-edge
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: git@github.com:baymik-moh01/auto5g-edge.git
+    targetRevision: main
+    path: edge/helm
+
+    helm:
+      releaseName: auto5g-edge
+      valueFiles:
+        - ../../gitops/environments/baseline/edge-values.yaml
+      ignoreMissingValueFiles: false
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: auto5g-edge
+
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+
+  revisionHistoryLimit: 5
