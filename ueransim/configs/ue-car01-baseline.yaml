@@ -12,12 +12,12 @@ key: 'CHANGE_ME_32_HEX'              # fournie en prive par le Groupe 1
 op: 'CHANGE_ME_32_HEX'               # idem
 opType: 'OPC'                        # confirmer OP ou OPC avec le Groupe 1
 amf: '8000'
-imei: '356938035643803'
-imeiSv: '4370816125816151'
+imei: '356938035643809'
+imeiSv: '3569380356438001'
 
-tunNetmask: '255.255.255.0'          # a revoir a l'etape 2.4 (pools /16)
-useNamespace: false                  # a decider a l'etape 2.4
-nsNamePrefix: 'ueransim'
+tunNetmask: '255.255.255.255'
+useNamespace: false
+tunName: 'car01tun'
 
 gnbSearchList:
   - 127.0.0.1

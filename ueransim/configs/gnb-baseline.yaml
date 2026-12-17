@@ -1,0 +1,24 @@
+# gNB UERANSIM - baseline V1 : une seule tranche (Telemetry).
+# Conforme a contracts/baseline-v1-integration.md : le Core baseline ne supporte que Telemetry.
+mcc: '001'
+mnc: '01'               # 2 chiffres, en chaine
+nci: '0x000000010'
+idLength: 32
+tac: 1                  # = TAC 000001 cote free5GC
+
+# Adresses LOCALES du gNB (VM2). Verifier l'IP reelle de VM2 avec : ip -4 addr
+linkIp: 127.0.0.1       # liaison radio simulee gNB <-> UE (meme VM)
+ngapIp: 192.168.56.20   # N2 : IP locale utilisee pour parler a l'AMF
+gtpIp: 192.168.56.20    # N3 : IP locale que l'UPF doit pouvoir joindre
+
+# AMF : NodePort SCTP expose sur VM1 (contrat baseline-v1-integration.md)
+amfConfigs:
+  - address: 192.168.56.10
+    port: 31412
+
+# Baseline : Telemetry uniquement
+slices:
+  - sst: 0x1
+    sd: 0x000001
+
+ignoreStreamIds: true
