@@ -13,9 +13,13 @@ The project combines:
 - Kubernetes and Helm.
 - GitHub Actions CI.
 - Argo CD GitOps.
+- Edge application integration.
+- Python vehicle simulation.
 - Network slicing.
 - Quality of Service.
-- Edge application integration.
+
+Network slicing and differentiated QoS enforcement
+remain subsequent implementation objectives.
 
 ## 2. Phase 1 - Infrastructure
 
@@ -66,13 +70,90 @@ The project combines:
 | Infrastructure stability | Unresolved |
 | Phase acceptance | Conditional |
 
-The validation results represent historical observations
+The Phase 4 results represent historical observations
 collected on December 5, 2026.
 
-They do not establish continuous infrastructure
-availability or successful end-to-end UE connectivity.
+End-to-end UE connectivity was subsequently validated
+during Phases 5 and 6.
 
-## 6. Integration contracts
+## 6. Phase 5 - RAN and UE integration
+
+| Document | Description |
+|---|---|
+| [Technical report](reports/phase-5-report.md) | RAN integration and experimental results |
+| [Integration architecture](architecture/phase-5-ran-integration.md) | gNB, UEs and 5G interfaces |
+| [Validation results](phase-5-validation-results.md) | Registration, PDU sessions and connectivity |
+| [Reproduction guide](phase-5-reproduction-guide.md) | RAN deployment and validation procedure |
+| [Recovery and incidents](integration/phase-5-recovery-and-incidents.md) | Troubleshooting and laboratory limitations |
+
+### Phase 5 implementation status
+
+| Objective | Status |
+|---|---|
+| UERANSIM gNB | Validated |
+| N2 NGAP connectivity | Validated |
+| N3 GTP-U connectivity | Validated |
+| UE registration | Validated |
+| Baseline PDU sessions | Validated |
+| Two simultaneous UEs | Validated |
+| End-to-end connectivity | Validated |
+| Infrastructure stability | Not fully established |
+| Phase acceptance | Conditional functional pass |
+
+## 7. Phase 6 - Edge and vehicle integration
+
+| Document | Description |
+|---|---|
+| [Academic report](reports/phase-6-report.md) | Implementation, experiments and engineering decisions |
+| [Integration architecture](architecture/phase-6-edge-integration.md) | Edge, vehicles, 5G communication and GitOps |
+| [Validation results](phase-6-validation-results.md) | Test matrix and experimental metrics |
+| [Reproduction guide](phase-6-reproduction-guide.md) | Application deployment and integration procedures |
+| [Recovery and incidents](integration/phase-6-recovery-and-incidents.md) | Incidents, recovery and operational limitations |
+
+### Phase 6 implementation status
+
+| Objective | Status |
+|---|---|
+| Edge FastAPI application | Validated and merged |
+| Edge automated tests | 12/12 passed |
+| Vehicle integration tests | 72/72 passed |
+| Python vehicle simulation | Functionally validated |
+| Source-based policy routing | Validated |
+| Single-vehicle 5G communication | Validated |
+| Synchronized two-vehicle communication | Validated locally |
+| Collision risk detection | Validated |
+| SLOW_DOWN and RESUME commands | Validated |
+| Command acknowledgements | 4 successful |
+| Two-vehicle position requests | 2046 successful, 0 reported errors |
+| Edge Helm deployment | Validated |
+| GitHub Actions image publication | Validated |
+| Private GHCR image retrieval | Validated |
+| Immutable image digest | Validated |
+| Edge Argo CD Application | Synced / Healthy at validation |
+| free5gc Argo CD Application | Synced / Healthy at validation |
+| Existing Edge Service preservation | Validated |
+| Post-GitOps position requests | 902 successful, 0 reported errors |
+| Controlled vehicle shutdown | Validated |
+| Official vehicle synchronization integration | PR #13 pending |
+| Infrastructure stability | Not fully established |
+| Phase acceptance | Technically validated; formal closure pending |
+
+The Phase 6 experimental results were collected
+on December 17, 2026.
+
+Application request counters represent the last
+recorded periodic checkpoints.
+
+They do not establish guaranteed network availability,
+packet delivery ratios or deterministic latency.
+
+The successful two-vehicle experiment used a locally
+validated synchronization variant.
+
+The corresponding official vehicle launcher correction
+remains pending in PR #13.
+
+## 8. Integration contracts
 
 - [Contracts overview](../contracts/README.md)
 - [Baseline V1 integration](../contracts/baseline-v1-integration.md)
@@ -81,38 +162,91 @@ availability or successful end-to-end UE connectivity.
 - [Simulation contract](../contracts/simulation.md)
 - [QoS evaluation protocol](../contracts/qos-protocol.md)
 
-## 7. Deployment configuration
+## 9. Deployment configuration
+
+### 9.1 free5GC
 
 - [GitOps Application](../gitops/applications/free5gc-baseline.yaml)
 - [Baseline Helm values](../gitops/environments/baseline/values.yaml)
 
-## 8. Baseline evolution
+### 9.2 Edge application
+
+- [Edge application source](../edge/)
+- [Edge Helm chart](../edge/helm/)
+- [Edge CI workflow](../.github/workflows/edge-ci.yaml)
+- [Edge GitOps Application](../gitops/applications/auto5g-edge-baseline.yaml)
+- [Edge baseline values](../gitops/environments/baseline/edge-values.yaml)
+
+Both applications are managed through Argo CD.
+
+The Edge deployment uses a validated private GHCR
+container image referenced by its immutable digest.
+
+Synchronization remains manually controlled.
+
+Independent Helm upgrades or uninstallation must
+not be performed against the existing Argo CD-managed
+Edge Deployment and Service.
+
+## 10. Baseline evolution
 
 | Baseline | Objective | Status |
 |---|---|---|
-| V1 | Telemetry connectivity | Core deployed; runtime integration pending |
-| V2 | Telemetry and Safety slicing | Planned |
-| V3 | Differentiated QoS enforcement | Planned |
+| V1 | Telemetry connectivity and Edge integration | Functionally validated |
+| V2 | Independent Telemetry and Safety slices | Planned - Phase 7 |
+| V3 | Differentiated QoS enforcement | Planned - Phase 8 |
 
-## 9. Documentation security
+Both logical application streams currently use
+the same baseline PDU session per vehicle.
+
+## 11. Remaining project phases
+
+| Phase | Objective | Status |
+|---|---|---|
+| Phase 7 | Network slicing | Planned |
+| Phase 8 | QoS and performance evaluation | Planned |
+| Phase 9 | Final dashboard integration | Pending |
+
+The separate dashboard and QoS contributions
+require their own integration review.
+
+## 12. Documentation security
 
 Authentication secrets, private SSH keys,
-private UE configurations and administrative
-passwords must not be committed to Git.
+private UE configurations, registry tokens
+and administrative passwords must not be
+committed to Git.
 
-Screenshots and diagnostic outputs must be
-reviewed before sharing.
+Screenshots, diagnostic outputs and packet captures
+must be reviewed before sharing.
 
-## 10. Known limitations
+Historical experimental evidence is maintained
+separately from the documentation.
 
-The current infrastructure experiences intermittent
-kernel scheduling and timing anomalies.
+## 13. Known limitations
 
-The definitive root cause remains unconfirmed.
+The laboratory experiences intermittent kernel
+scheduling and timing anomalies.
 
-Functional integration requires additional runtime
-verification, including current PFCP communication,
-UE authentication, registration and PDU sessions.
+Temporary radio link failures, PDU session delays,
+probe timeouts and Kubernetes node availability
+interruptions were observed during integration.
 
-Reliable QoS benchmarking is deferred until
-the infrastructure is sufficiently stable.
+The definitive causal relationships remain unconfirmed.
+
+Successful functional integration was subsequently
+demonstrated during controlled experiments.
+
+Remaining limitations include:
+
+- Single-node Kubernetes infrastructure.
+- In-memory Edge application state.
+- Single baseline PDU session per vehicle.
+- Manual GitOps synchronization.
+- Pending official vehicle synchronization correction.
+- No established long-duration availability guarantee.
+- No validated differentiated network QoS.
+
+Reliable QoS evaluation requires dedicated controlled
+experiments and explicit consideration of the
+laboratory infrastructure limitations.
