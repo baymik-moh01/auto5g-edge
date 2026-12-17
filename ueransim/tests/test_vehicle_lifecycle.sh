@@ -36,9 +36,14 @@ exec "$REAL_AGENT_PYTHON" "$@"
 WRAPPER
 chmod 755 "$TMP/agent-python"
 API_PID=""
+LAUNCH_PID=""
 LAB_CREATED=0
 
 cleanup() {
+    if [[ -n "$LAUNCH_PID" ]]; then
+        kill -TERM "$LAUNCH_PID" 2>/dev/null || true
+        wait "$LAUNCH_PID" 2>/dev/null || true
+    fi
     if [[ -n "$API_PID" ]]; then
         kill -TERM "$API_PID" 2>/dev/null || true
         wait "$API_PID" 2>/dev/null || true
@@ -208,3 +213,73 @@ echo
 echo "========================================"
 echo "PASS : cycle de vie du vehicule valide"
 echo "========================================"
+
+# Reuse the owned lab and API for the synchronization scenarios.
+start_gated() {
+    local scenario="$1" seconds="$2"
+    GATE="$TMP/$scenario.signal"
+    LOG="$TMP/$scenario.log"
+    ip netns exec "$RAN" env \
+        UERANSIM_DIR="$TMP" UE_CONFIG="$TMP/dummy-ue.yaml" \
+        PYTHON_BIN="$TMP/agent-python" REAL_AGENT_PYTHON="$PYTHON" \
+        EDGE_URL="$EDGE_URL" SESSION_TIMEOUT=10 \
+        START_GATE="$GATE" GATE_TIMEOUT="$seconds" \
+        timeout --foreground --preserve-status --kill-after=25s -s TERM 30s \
+        ./ueransim/scripts/start_vehicle.sh CAR-01 baseline > "$LOG" 2>&1 &
+    LAUNCH_PID=$!
+}
+
+wait_log() {
+    local pattern="$1" deadline=$((SECONDS + 15))
+    until grep -q "$pattern" "$LOG"; do
+        if ! kill -0 "$LAUNCH_PID" 2>/dev/null || (( SECONDS >= deadline )); then
+            cat "$LOG"
+            echo "FAIL: missing $pattern" >&2
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+
+assert_clean() {
+    ! ip -n "$RAN" link show car01tun0 >/dev/null 2>&1 || return 1
+    ! ip -n "$RAN" -4 rule show | grep -Eq '^20[0-3]:' || return 1
+    [[ ! -e "/run/auto5g/$RAN_ID/car-01-routing.json" ]]
+}
+
+finish_gated() {
+    local expected="$1" status=0
+    wait "$LAUNCH_PID" || status=$?
+    LAUNCH_PID=""
+    cat "$LOG"
+    [[ "$status" -eq "$expected" ]]
+    assert_clean
+}
+
+echo '[TEST 4] Gate release'
+start_gated release 15
+wait_log 'CAR-01 READY'
+sleep 0.5
+! grep -q 'Agent actual uid:' "$LOG" || exit 1
+touch "$GATE"
+wait_log 'CAR-01 START'
+wait_log 'Agent actual uid:'
+wait_log 'telemetry_ok'
+kill -TERM "$LAUNCH_PID"
+finish_gated 143
+
+echo '[TEST 5] Gate timeout'
+start_gated expiration 3
+wait_log 'CAR-01 READY'
+finish_gated 1
+grep -q 'synchronization timeout' "$LOG"
+! grep -q 'Agent actual uid:' "$LOG" || exit 1
+
+echo '[TEST 6] SIGTERM while waiting'
+start_gated interrupted 15
+wait_log 'CAR-01 READY'
+kill -TERM "$LAUNCH_PID"
+finish_gated 143
+! grep -q 'Agent actual uid:' "$LOG" || exit 1
+
+echo 'PASS: gate release, timeout and interrupted cleanup'

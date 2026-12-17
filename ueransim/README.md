@@ -189,6 +189,66 @@ Management lorsque la route dédiée est absente.
 Les configurations installées sont enregistrées
 dans /run/auto5g, avec isolation par namespace réseau.
 
+## Démarrage synchronisé et arrêt contrôlé
+
+Le lanceur accepte facultativement `START_GATE`, chemin absolu vers
+un fichier signal partagé sur VM2. `GATE_TIMEOUT` vaut 180 secondes
+par défaut (entier de 1 à 86400). Sans `START_GATE`, le comportement
+reste inchangé. Le délai commence après la validation des sessions,
+du routage et de la connectivité Edge, et non au lancement du UE.
+
+Créer un répertoire neuf pour chaque expérience, puis partager la valeur
+absolue de `RUN` entre les terminaux :
+
+```bash
+RUN=$(mktemp -d "$HOME/auto5g-run.XXXXXX")
+echo "$RUN"
+```
+
+Avec le gNB actif et les variables `EDGE_URL` et `UERANSIM_DIR` adaptées
+à VM2, lancer CAR-02 puis CAR-01 dans deux terminaux distincts, en
+utilisant le même `RUN` et les profils privés habituels :
+
+```bash
+# Terminal CAR-02 (puis CAR-01 dans un autre terminal).
+sudo env EDGE_URL="$EDGE_URL" UERANSIM_DIR="$UERANSIM_DIR" \
+    START_GATE="$RUN/start.signal" GATE_TIMEOUT=180 \
+    bash ueransim/scripts/start_vehicle.sh CAR-02 baseline \
+    > "$RUN/car02.log" 2>&1
+```
+
+Pour CAR-01, remplacer `CAR-02` par `CAR-01` et `car02.log` par
+`car01.log`. Le fichier signal doit être absent avant les lancements.
+Dans un troisième terminal, attendre les deux messages READY, vérifier
+que les deux lanceurs et sessions sont encore actifs, puis libérer :
+
+```bash
+grep 'CAR-01 READY' "$RUN/car01.log" && \
+grep 'CAR-02 READY' "$RUN/car02.log" && \
+touch "$RUN/start.signal"
+```
+
+Chaque lanceur affiche ensuite `START` avec un horodatage UTC et démarre
+son agent. Le polling à 100 ms ne garantit pas un démarrage strictement
+simultané. Ne pas réutiliser un ancien fichier signal : sa présence
+libère immédiatement le gate. Si le délai expire ou si le UE s'arrête
+pendant l'attente, le lanceur échoue et déclenche son nettoyage habituel.
+
+Pour arrêter proprement, envoyer SIGTERM au PID exact du lanceur
+concerné (et non au processus de suivi des logs) :
+
+```bash
+# Identifier les lanceurs actifs et choisir leurs PID exacts.
+pgrep -af 'bash ueransim/scripts/start_vehicle.sh CAR-0[12] baseline'
+# Remplacer PID_CAR01 et PID_CAR02 par les PID vérifiés.
+sudo kill -TERM PID_CAR01 PID_CAR02
+```
+
+Le lanceur arrête l'agent, nettoie son routage, puis arrête le UE.
+SIGTERM pendant l'attente du gate suit le même chemin de nettoyage.
+Voir `docs/phase-6-reproduction-guide.md`, sections 12 et 13, pour
+la procédure historique utilisant `start_vehicle_sync.sh`.
+
 ## Scripts disponibles
 
 | Script | Responsabilité |
@@ -208,7 +268,7 @@ interfaces veth. Ils ne nécessitent pas free5GC.
 ./ueransim/tests/validate.sh
 ```
 
-Le second test nécessite l'environnement Python, mais aucun profil privé : il génère une configuration fictive.
+Le test de cycle de vie nécessite l'environnement Python, mais aucun profil privé : il génère une configuration fictive. Il couvre également la libération du gate, son expiration et SIGTERM pendant l'attente.
 
 Les tests créent et suppriment leurs ressources
 réseau de simulation. Ne pas les exécuter pendant

@@ -45,6 +45,15 @@ CONFIG="${UE_CONFIG:-$ROOT/ueransim/private/ue-${CAR}-${MODE}.yaml}"
 
 EDGE_URL="${EDGE_URL:-}"
 SESSION_TIMEOUT="${SESSION_TIMEOUT:-60}"
+START_GATE="${START_GATE:-}"
+GATE_TIMEOUT="${GATE_TIMEOUT:-180}"
+
+if [[ -n "$START_GATE" ]]; then
+    if [[ ! "$GATE_TIMEOUT" =~ ^[1-9][0-9]{0,4}$ ]] || (( GATE_TIMEOUT > 86400 )); then
+        echo "GATE_TIMEOUT must be an integer between 1 and 86400 seconds." >&2
+        exit 1
+    fi
+fi
 
 if [[ -z "$EDGE_URL" ]]; then
     echo "La variable EDGE_URL est obligatoire."
@@ -194,6 +203,27 @@ for SOURCE_IP in $(printf '%s\n' "$TELEMETRY_IP" "$SAFETY_IP" | sort -u); do
 
     echo
 done
+
+# Optional synchronization barrier (Phase 6).
+if [[ -n "$START_GATE" ]]; then
+    GATE_DEADLINE=$((SECONDS + GATE_TIMEOUT))
+    echo "$VEHICLE READY - waiting for shared start signal"
+
+    while true; do
+        if ! kill -0 "$UE_PID" 2>/dev/null; then
+            echo "$VEHICLE: UE stopped while waiting" >&2
+            exit 1
+        fi
+        if (( SECONDS >= GATE_DEADLINE )); then
+            echo "$VEHICLE: synchronization timeout" >&2
+            exit 1
+        fi
+        [[ ! -f "$START_GATE" ]] || break
+        sleep 0.1
+    done
+
+    echo "$VEHICLE START - $(date -u +%FT%T.%3NZ)"
+fi
 
 # Demarrer l'agent.
 cd "$ROOT"
