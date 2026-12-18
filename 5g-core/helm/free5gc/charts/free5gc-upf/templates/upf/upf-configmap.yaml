@@ -62,9 +62,13 @@ data:
     
     # Setup networking rules
     iptables -A FORWARD -j ACCEPT
-    iptables -t nat -A POSTROUTING -s {{ $.Values.global.uesubnet }} -o n6 -j MASQUERADE
+    {{- range .configuration.dnnList }}
+    iptables -t nat -A POSTROUTING -s {{ .cidr }} -o n6 -j MASQUERADE
+    {{- end }}
     echo "1200 n6if" >> /etc/iproute2/rt_tables
-    ip rule add from {{ $.Values.global.uesubnet }} table n6if
+    {{- range .configuration.dnnList }}
+    ip rule add from {{ .cidr }} table n6if
+    {{- end }}
     ip route add default via {{ $.Values.global.upf.multus.n6network.gatewayIP }} dev n6 table n6if
 
     {{- if $.Values.upf.configmap.wrapperAdditionalCommands }}
@@ -99,7 +103,9 @@ data:
 
     # Setup iptables for NAT (single interface mode - eth0)
     iptables -A FORWARD -j ACCEPT
-    iptables -t nat -A POSTROUTING -s {{ $.Values.global.uesubnet }} -o eth0 -j MASQUERADE
+    {{- range .configuration.dnnList }}
+    iptables -t nat -A POSTROUTING -s {{ .cidr }} -o eth0 -j MASQUERADE
+    {{- end }}
 
     {{- if $.Values.upf.configmap.wrapperAdditionalCommands }}
     {{- $.Values.upf.configmap.wrapperAdditionalCommands | nindent 4 }}
