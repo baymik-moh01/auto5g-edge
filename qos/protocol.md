@@ -16,6 +16,7 @@ See [`README.md`](README.md) for the commands.
 |---|---|
 | `start_run.py` | creates `qos/results/<run_id>/run.json`: conditions, Git revision, repetition, explicit start time |
 | `ping_rtt.py` | ICMP RTT samples, ICMP loss after warm-up |
+| `http_rtt.py` | HTTP RTT samples to the Edge, request failure rate after warm-up |
 | `iperf_test.py` | TCP or UDP throughput, UDP jitter / loss, role probe or load (warm-up omitted with `-O`) |
 | `resources.py` | CPU / RAM, one stream per VM |
 | `commands.py` | command receipt / completion delays (Edge server clock) |
@@ -31,7 +32,7 @@ the contract CSV format is unchanged. Failed measurements: empty values, status 
 | Run duration | 120 s |
 | Warm-up excluded in analysis | first 30 s |
 | Repetitions | 5 target, minimum 3 (reductions documented) |
-| RTT probe | ping (ICMP), 1 every 200 ms (`--interval 0.2`) for the whole run, ≈ 600 samples |
+| RTT probes | ping (ICMP) and HTTP GET, 1 every 200 ms (`--interval 0.2`) for the whole run, ≈ 600 samples each |
 | UDP probe | iPerf3 UDP, **1 Mbit/s (TBD)**, 120 s, on the measured slice |
 | Competing load L | iPerf3 UDP on the Telemetry session, **TBD (proposal: ~150 % of bottleneck)** |
 | Bottleneck | tc/HTB on N6, **TBD (Group 1)** |
@@ -59,7 +60,9 @@ The repetition number is also recorded explicitly in `run.json`.
 
 1. `start_run.py` creates the run with a start time ~20 s later.
 2. All tools are launched before that time; they wait and start together:
-   - **RTT probe** (ICMP) on the measured session (Telemetry/baseline for SL0/SL1, Safety for SL2/SL3);
+   - **RTT probes** on the measured session (Telemetry/baseline for SL0/SL1, Safety for SL2/SL3):
+     ICMP (`ping_rtt.py`) towards an address behind the UPF that answers ping, and HTTP
+     (`http_rtt.py`) towards the Edge ClusterIP (phase 6: `http://10.43.250.218:8000`);
    - **UDP probe** (1 Mbit/s, role `probe`) on the measured session;
    - **competing load** (role `load`, SL1/SL2/SL3 only) from the Telemetry session;
    - **CPU/RAM** on VM1 and on VM2 (separate streams);
@@ -99,7 +102,7 @@ Local test data is labelled `LOCAL` and is not stored in `qos/results/`.
 ## 8. Open points
 
 - [ ] Group 1: bottleneck rate, competing load L, tc classes
-- [ ] Group 1: Edge and iPerf3 server addresses on N6
+- [ ] Group 1: an ICMP-reachable address behind the UPF (the Edge ClusterIP does not answer ping) and iPerf3 server address on N6
 - [ ] Group 1: how to read the deployed Git revision
 - [ ] Group 1: measurement time windows
 - [ ] Member 2: binding of probes to Safety / Telemetry interfaces
