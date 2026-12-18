@@ -252,3 +252,11 @@ about the performance benefits of V3.
 
 Phase 7 functional implementation: COMPLETE.
 Formal performance evaluation: PENDING.
+
+## 12. Supporting Documentation
+
+- [Architecture](../architecture/phase-7-slicing-qos.md)
+- [Reproduction guide](../phase-7-reproduction-guide.md)
+- [Validation results](../phase-7-validation-results.md)
+- [Incident and recovery report](../integration/phase-7-recovery-and-incidents.md)
+- [Raw evidence](../integration/evidence/phase-7/)
