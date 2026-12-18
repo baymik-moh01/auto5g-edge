@@ -8,6 +8,7 @@ on:
       - '5g-core/**'
       - 'gitops/environments/baseline/**'
       - 'gitops/environments/slicing/**'
+      - 'gitops/environments/slicing-qos/**'
       - '.github/workflows/5g-core-ci.yaml'
 
   pull_request:
@@ -64,3 +65,12 @@ jobs:
             -f gitops/environments/slicing/values.yaml
 
           python 5g-core/validation/validate-slicing.py
+
+
+      - name: Validate V3 QoS enforcement
+        run: |
+          helm lint 5g-core/helm/free5gc \
+            -f gitops/environments/slicing/values.yaml \
+            -f gitops/environments/slicing-qos/values.yaml
+
+          python 5g-core/validation/validate-qos.py

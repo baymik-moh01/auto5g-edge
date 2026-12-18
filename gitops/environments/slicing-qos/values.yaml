@@ -1,0 +1,55 @@
+# V3 QoS overlay.
+# Apply after gitops/environments/slicing/values.yaml.
+# N6 uplink shaping in single-interface UPF mode.
+
+free5gc-upf:
+  upf:
+    configmap:
+      wrapperAdditionalCommands: |
+        (
+          set -eu
+
+          DEV=eth0
+
+          # Permit recovery after a container restart.
+          if tc qdisc show dev "$DEV" | grep -q '^qdisc htb 1:'; then
+            tc qdisc del dev "$DEV" root
+          fi
+
+          tc qdisc show dev "$DEV" | grep -q '^qdisc noqueue '
+
+          while iptables -t mangle -C POSTROUTING -s 10.60.0.0/16 -o "$DEV" -j MARK --set-xmark 0x100/0xf00 2>/dev/null; do
+            iptables -t mangle -D POSTROUTING -s 10.60.0.0/16 -o "$DEV" -j MARK --set-xmark 0x100/0xf00
+          done
+
+          while iptables -t mangle -C POSTROUTING -s 10.61.0.0/16 -o "$DEV" -j MARK --set-xmark 0x200/0xf00 2>/dev/null; do
+            iptables -t mangle -D POSTROUTING -s 10.61.0.0/16 -o "$DEV" -j MARK --set-xmark 0x200/0xf00
+          done
+
+          tc qdisc add dev "$DEV" root handle 1: htb default 99
+
+          tc class add dev "$DEV" parent 1: classid 1:1 htb rate 1000mbit ceil 1000mbit
+
+          # Shared experimental bottleneck.
+          tc class add dev "$DEV" parent 1:1 classid 1:10 htb rate 10mbit ceil 10mbit
+
+          # Safety.
+          tc class add dev "$DEV" parent 1:10 classid 1:11 htb rate 4mbit ceil 10mbit prio 0
+
+          # Telemetry.
+          tc class add dev "$DEV" parent 1:10 classid 1:12 htb rate 6mbit ceil 10mbit prio 1
+
+          # Other UPF traffic.
+          tc class add dev "$DEV" parent 1:1 classid 1:99 htb rate 990mbit ceil 1000mbit
+
+          tc qdisc add dev "$DEV" parent 1:11 handle 11: fq_codel
+          tc qdisc add dev "$DEV" parent 1:12 handle 12: fq_codel
+
+          tc filter add dev "$DEV" parent 1: protocol ip prio 10 handle 0x100/0xf00 fw flowid 1:11
+          tc filter add dev "$DEV" parent 1: protocol ip prio 10 handle 0x200/0xf00 fw flowid 1:12
+
+          iptables -t mangle -A POSTROUTING -s 10.60.0.0/16 -o "$DEV" -j MARK --set-xmark 0x100/0xf00
+          iptables -t mangle -A POSTROUTING -s 10.61.0.0/16 -o "$DEV" -j MARK --set-xmark 0x200/0xf00
+
+          echo "[QoS] V3 policy installed successfully"
+        )
