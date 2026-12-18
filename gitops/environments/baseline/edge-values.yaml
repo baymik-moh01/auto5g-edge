@@ -2,8 +2,8 @@ replicaCount: 1
 
 image:
   repository: ghcr.io/baymik-moh01/auto5g-edge
-  tag: "4265f58bb0839a1b53067c8d53f48b14eb98b472"
-  digest: "sha256:e126d4b6160a84c5fe1ac223b14c9c12ad5f0defc1f9dd5864fd4e41ba7701d9"
+  tag: "de2b3b1c1f14029035cc84a56bdfbb090b4584f2"
+  digest: "sha256:284868f42d68408a52ef5dafcd9c9753803caed4c8e4a1b7f4181fdf07d7dadb"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:
