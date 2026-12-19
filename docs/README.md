@@ -251,3 +251,12 @@ Remaining limitations include:
 Reliable QoS evaluation requires dedicated controlled
 experiments and explicit consideration of the
 laboratory infrastructure limitations.
+
+## Phase 8 — Performance Evaluation and QoS Validation
+
+- [Phase 8 report](reports/phase-8-report.md)
+- [Experimental validation results](phase-8-validation-results.md)
+- [Reproduction guide](phase-8-reproduction-guide.md)
+- [Recovery and incidents](integration/phase-8-recovery-and-incidents.md)
+- [Experimental automation](../qos/automation/phase8/README.md)
+- [Experimental evidence](reports/phase-8-assets/)
