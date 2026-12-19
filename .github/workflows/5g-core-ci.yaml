@@ -9,6 +9,8 @@ on:
       - 'gitops/environments/baseline/**'
       - 'gitops/environments/slicing/**'
       - 'gitops/environments/slicing-qos/**'
+      - 'gitops/environments/bottleneck-only/**'
+      - 'gitops/applications/**'
       - '.github/workflows/5g-core-ci.yaml'
 
   pull_request:
@@ -74,3 +76,15 @@ jobs:
             -f gitops/environments/slicing-qos/values.yaml
 
           python 5g-core/validation/validate-qos.py
+
+      - name: Validate shared experimental bottleneck
+        run: |
+          helm lint 5g-core/helm/free5gc \
+            -f gitops/environments/baseline/values.yaml \
+            -f gitops/environments/bottleneck-only/values.yaml
+
+          helm lint 5g-core/helm/free5gc \
+            -f gitops/environments/slicing/values.yaml \
+            -f gitops/environments/bottleneck-only/values.yaml
+
+          python 5g-core/validation/validate-bottleneck.py
