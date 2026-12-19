@@ -7,6 +7,8 @@ on:
     paths:
       - '5g-core/**'
       - 'gitops/environments/baseline/**'
+      - 'gitops/environments/slicing/**'
+      - 'gitops/environments/slicing-qos/**'
       - '.github/workflows/5g-core-ci.yaml'
 
   pull_request:
@@ -55,3 +57,20 @@ jobs:
       - name: Validate free5GC baseline
         run: |
           ./5g-core/validation/validate-baseline.sh
+
+
+      - name: Validate V1 and V2 network slicing
+        run: |
+          helm lint 5g-core/helm/free5gc \
+            -f gitops/environments/slicing/values.yaml
+
+          python 5g-core/validation/validate-slicing.py
+
+
+      - name: Validate V3 QoS enforcement
+        run: |
+          helm lint 5g-core/helm/free5gc \
+            -f gitops/environments/slicing/values.yaml \
+            -f gitops/environments/slicing-qos/values.yaml
+
+          python 5g-core/validation/validate-qos.py

@@ -144,3 +144,23 @@ def test_e07_expired_command_shown_as_failed(seconds, received):
     car = next(v for v in client.get("/vehicles").json()["vehicles"]
                if v["vehicle_id"] == "CAR-01")
     assert car["last_command"]["status"] == "FAILED"
+
+
+def test_e08_public_timestamp_precision():
+    import re
+
+    pattern = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"
+
+    conflict()
+    command = poll()[0]
+
+    assert re.fullmatch(pattern, command["created_at"])
+
+    assert ack("CMD-001", "RECEIVED") == 200
+    assert ack("CMD-001", "COMPLETED") == 200
+
+    events = client.get("/events").json()["events"]
+
+    assert events
+    for event in events:
+        assert re.fullmatch(pattern, event["timestamp"])

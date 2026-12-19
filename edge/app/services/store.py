@@ -19,7 +19,7 @@ def now():
 
 
 def iso(dt):
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def add_event(etype, vehicle_id, message, command_id=None):
