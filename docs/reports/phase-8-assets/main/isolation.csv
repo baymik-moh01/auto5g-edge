@@ -1,0 +1,7 @@
+loaded,no_load,git_revision,ue_count,ue_id,source_vm,protocol,slice,load_mbps,runs_load,runs_no_load,p95_load_ms,p95_no_load_ms,isolation_index,note
+SL1,SL0,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,http,baseline,15.0,3,3,1294.626,2.363,547.874,
+SL1,SL0,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,icmp,baseline,15.0,3,3,1553.0,1.0,1553.0,
+SL2,SL2-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,http,safety,15.0,3,3,1174.413,2.264,518.734,
+SL2,SL2-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,icmp,safety,15.0,3,3,1549.45,0.98,1581.071,
+SL3,SL3-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,http,safety,15.0,3,3,3.318,2.599,1.277,
+SL3,SL3-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,car01,vm2,icmp,safety,15.0,3,3,1.058,0.998,1.06,

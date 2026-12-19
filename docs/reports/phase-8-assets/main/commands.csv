@@ -1,0 +1,7 @@
+scenario,git_revision,ue_count,load_mbps,repetitions,generated,delivered,on_time,ack_ms_mean,complete_ms_mean,incomplete_runs,low_resolution_runs,delivery_rate_pct,deadline_success_pct,reliability
+SL0,9d4af4959de3627c405c089070eb43267b5d50c3,2,0.0,3,6,6,6,150.3,2650.8,0,0,100.0,100.0,complete
+SL1,9d4af4959de3627c405c089070eb43267b5d50c3,2,15.0,1,11,10,6,1032.3,2737.0,0,0,90.9,54.5,complete
+SL2,9d4af4959de3627c405c089070eb43267b5d50c3,2,15.0,2,24,17,12,768.1,3235.5,0,0,70.8,50.0,complete
+SL2-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,0.0,3,6,6,6,70.0,2604.0,0,0,100.0,100.0,complete
+SL3,9d4af4959de3627c405c089070eb43267b5d50c3,2,15.0,3,6,6,6,72.3,2637.0,0,0,100.0,100.0,complete
+SL3-NL,9d4af4959de3627c405c089070eb43267b5d50c3,2,0.0,3,6,6,6,70.2,2636.7,0,0,100.0,100.0,complete
