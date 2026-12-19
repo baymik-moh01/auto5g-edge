@@ -252,12 +252,12 @@ def main():
         cond = outputs["per_condition.csv"]
         rtt = cond[(cond["metric"] == "rtt_ms") & (cond["role"] == "probe")]
         if not rtt.empty:
-            labels = rtt["scenario"] + " " + rtt["slice"] + " " + rtt["ue_id"] + \
-                     " (" + rtt["ue_count"].astype(str) + " UE)"
+            labels = rtt["scenario"] + " " + rtt["protocol"].str.upper() + " " + rtt["slice"] + \
+                     " " + rtt["ue_id"] + " (" + rtt["ue_count"].astype(str) + " UE)"
             ax = rtt.assign(label=labels).plot(x="label", y=["mean", "p95"], kind="bar", rot=30)
             ax.set_ylabel("RTT (ms)")
             ax.set_xlabel("")
-            ax.set_title("RTT ICMP de la sonde, chauffe exclue")
+            ax.set_title("RTT de la sonde (ICMP / HTTP), chauffe exclue")
             plt.tight_layout()
             plt.savefig(args.graph, dpi=120)
             print(f"Graphique : {args.graph}")

@@ -9,9 +9,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "scripts")
@@ -20,6 +21,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "analysis"))
 
 import analyse  # noqa: E402
 from commands import EventCollector, build_commands, timestamp_resolution  # noqa: E402
+from http_rtt import Prober  # noqa: E402
+from http_rtt import loss_after_warmup as http_loss_after_warmup  # noqa: E402
 from iperf_test import parse_iperf_json  # noqa: E402
 from ping_rtt import loss_after_warmup  # noqa: E402
 
@@ -664,6 +667,232 @@ class TimestampResolutionScriptTests(ScriptRunBase):
         meta = self.meta("commands-edge")
         self.assertEqual(meta["timestamp_resolution"], "s")
         self.assertTrue(meta["collection_complete"])
+
+
+class HttpRttTests(ScriptRunBase):
+    """RTT HTTP vers l'Edge (http_rtt.py)."""
+
+    def _server(self, statuses=None):
+        """Faux Edge : renvoie 200, ou la suite de codes donnée puis le dernier en boucle."""
+        calls = {"n": 0}
+        codes = statuses or [200]
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"          # keep-alive, comme uvicorn
+
+            def do_GET(self):
+                code = codes[min(calls["n"], len(codes) - 1)]
+                calls["n"] += 1
+                body = b'{"vehicles": []}'
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def _rows(self, stream_id):
+        with open(os.path.join(self.run_dir, f"{stream_id}.csv")) as f:
+            return list(csv.DictReader(f))
+
+    def test_http_rtt_success(self):
+        url = self._server()
+        res = self.run_script("http_rtt.py", "--url", url, "--bind", "127.0.0.1",
+                              "--slice", "baseline", "--source-vm", "local", "--ue-id", "car01")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        sid = "probe-http-local-car01-baseline"
+        meta = self.meta(sid)
+        self.assertEqual((meta["status"], meta["protocol"], meta["role"]), ("ok", "http", "probe"))
+        rows = self._rows(sid)
+        self.assertGreater(sum(r["metric"] == "rtt_ms" for r in rows), 10)
+        self.assertEqual([r["value"] for r in rows if r["metric"] == "loss_pct"], ["0.00"])
+
+    def test_http_missing_source_address_is_failure(self):
+        """Adresse de l'UE absente : erreur de configuration, pas une perte."""
+        url = self._server()
+        res = self.run_script("http_rtt.py", "--url", url, "--bind", "10.99.99.99",
+                              "--slice", "baseline", "--source-vm", "local")
+        self.assertEqual(res.returncode, 1)
+        meta = self.meta("probe-http-local-none-baseline")
+        self.assertEqual(meta["status"], "failed")
+        self.assertIn("10.99.99.99", meta["error"])
+        self.assertEqual(self._rows("probe-http-local-none-baseline")[0]["value"], "")
+
+    def test_http_edge_unreachable_before_start_is_failure(self):
+        res = self.run_script("http_rtt.py", "--url", "http://127.0.0.1:5999",
+                              "--slice", "baseline", "--source-vm", "local")
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(self.meta("probe-http-local-none-baseline")["status"], "failed")
+
+    def test_http_error_status_counts_as_loss(self):
+        """Edge joignable au départ puis réponses 500 : mesure valide avec 100 % d'échecs."""
+        url = self._server(statuses=[200, 500])
+        res = self.run_script("http_rtt.py", "--url", url, "--slice", "baseline",
+                              "--source-vm", "local")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        sid = "probe-http-local-none-baseline"
+        rows = self._rows(sid)
+        self.assertFalse(any(r["metric"] == "rtt_ms" for r in rows))
+        self.assertEqual([r["value"] for r in rows if r["metric"] == "loss_pct"], ["100.00"])
+        self.assertIn("HTTP 500", self.meta(sid)["errors"])
+
+    def test_http_invalid_url_is_failure(self):
+        res = self.run_script("http_rtt.py", "--url", "https://edge:8000",
+                              "--slice", "baseline", "--source-vm", "local")
+        self.assertEqual(res.returncode, 1)
+
+
+class HttpRttUnitTests(unittest.TestCase):
+    def test_http_loss_counts_only_after_warmup(self):
+        sent = [(T0 + timedelta(seconds=s), ok) for s, ok in
+                [(1, False), (2, False), (5, True), (6, False), (7, True), (8, True)]]
+        loss = http_loss_after_warmup(sent, T0 + timedelta(seconds=5), T0 + timedelta(seconds=10))
+        self.assertEqual(loss, 25.0)          # 1 échec sur 4 envois après la chauffe
+
+    def test_http_and_icmp_rtt_not_merged(self):
+        with tempfile.TemporaryDirectory() as root:
+            d, r = make_run(root, "SL0-R1")
+            add_stream(d, r, "probe-icmp", icmp(), [("rtt_ms", 5, "ms", s) for s in range(40, 50)])
+            add_stream(d, r, "probe-http", {**icmp(), "protocol": "http"},
+                       [("rtt_ms", 30, "ms", s) for s in range(40, 50)])
+            data, _, _ = analyse.load_results(root)
+            rtt = row(analyse.per_condition_stats(data), metric="rtt_ms")
+            self.assertEqual(dict(zip(rtt["protocol"], rtt["mean"])), {"icmp": 5, "http": 30})
+
+
+class HttpRttReviewTests(ScriptRunBase):
+    """Corrections de la review de la PR #20 (sonde HTTP)."""
+
+    def _server(self, delay=0.0):
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                time.sleep(delay)
+                body = b"{}"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def test_bind_required_on_vm2(self):
+        """Depuis la VM2, sans --bind : échec de configuration (pas de passage par le management)."""
+        res = self.run_script("http_rtt.py", "--url", self._server(), "--slice", "baseline",
+                              "--source-vm", "vm2", "--ue-id", "car01")
+        self.assertEqual(res.returncode, 1)
+        meta = self.meta("probe-http-vm2-car01-baseline")
+        self.assertEqual(meta["status"], "failed")
+        self.assertIn("--bind", meta["error"])
+
+    def test_bind_optional_locally(self):
+        res = self.run_script("http_rtt.py", "--url", self._server(), "--slice", "baseline",
+                              "--source-vm", "local")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_rtt_and_loss_use_the_same_send_time(self):
+        """Réponses lentes (350 ms) : une requête envoyée pendant la chauffe et reçue après
+        ne doit compter ni dans les RTT ni dans les échecs de la fenêtre."""
+        res = self.run_script("http_rtt.py", "--url", self._server(delay=0.35),
+                              "--slice", "baseline", "--source-vm", "local")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        sid = "probe-http-local-none-baseline"
+        meta = self.meta(sid)
+        with open(os.path.join(self.run_dir, "run.json")) as f:
+            run = json.load(f)
+        start = datetime.fromisoformat(run["start_utc"].replace("Z", "+00:00"))
+        win_start = start + timedelta(seconds=run["warmup_s"])
+        win_end = start + timedelta(seconds=run["duration_s"])
+        with open(os.path.join(self.run_dir, f"{sid}.csv")) as f:
+            stamps = [datetime.fromisoformat(r["timestamp_utc"].replace("Z", "+00:00"))
+                      for r in csv.DictReader(f) if r["metric"] == "rtt_ms"]
+        # Horodatage = heure d'ENVOI : la 1re requête part au début de l'essai, sa ligne est
+        # datée du début (et non 350 ms plus tard, à la réception) ...
+        self.assertLess((stamps[0] - start).total_seconds(), 0.2)
+        # ... et aucune ligne n'est datée après la fin, même si la réponse arrive après.
+        self.assertTrue(all(t < win_end for t in stamps))
+        # Les RTT de la fenêtre sont exactement les réponses comptées dans le calcul des échecs.
+        self.assertEqual(sum(win_start <= t < win_end for t in stamps), meta["replies_in_window"])
+        self.assertEqual(meta["timestamp"], "send time")
+
+    def test_invalid_parameters_are_failures(self):
+        url = self._server()
+        cases = {
+            "interval": ["--url", url, "--interval", "0"],
+            "timeout": ["--url", url, "--timeout", "-1"],
+            "port": ["--url", "http://127.0.0.1:99999"],
+            "path": ["--url", url, "--path", "vehicles"],
+            "url-path": ["--url", url + "/vehicles"],
+        }
+        for i, (name, extra) in enumerate(cases.items()):
+            with self.subTest(name):
+                res = self.run_script("http_rtt.py", *extra, "--slice", "baseline",
+                                      "--source-vm", "local", "--ue-id", f"case{i}")
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertEqual(self.meta(f"probe-http-local-case{i}-baseline")["status"], "failed")
+
+    def test_no_request_in_window_is_failure(self):
+        """Intervalle plus long que l'essai : aucune requête après la chauffe => échec."""
+        started = time.monotonic()
+        res = self.run_script("http_rtt.py", "--url", self._server(), "--interval", "100",
+                              "--slice", "baseline", "--source-vm", "local")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        meta = self.meta("probe-http-local-none-baseline")
+        self.assertEqual(meta["status"], "failed")
+        self.assertEqual(meta["requests_in_window"], 0)
+        self.assertLess(time.monotonic() - started, 30)    # l'attente est bornée par la fin
+
+
+class HttpProberUnitTests(unittest.TestCase):
+    def test_tcp_connection_time_not_in_rtt(self):
+        """Connexion lente (300 ms), réponse rapide : le RTT ne contient pas la connexion,
+        y compris après une reconnexion (serveur qui ferme la connexion)."""
+
+        class FakeResponse:
+            status, will_close = 200, True
+
+            def read(self):
+                return b"{}"
+
+        class FakeConnection:
+            def __init__(self, host, port, timeout=None, source_address=None):
+                self.sock = None
+
+            def connect(self):
+                time.sleep(0.3)
+                self.sock = object()
+
+            def request(self, method, path, headers=None):
+                pass
+
+            def getresponse(self):
+                return FakeResponse()
+
+            def close(self):
+                self.sock = None
+
+        prober = Prober("edge", 8000, "/vehicles", None, 2, conn_factory=FakeConnection)
+        for _ in range(2):
+            rtt, error = prober.probe()
+            self.assertIsNone(error)
+            self.assertLess(rtt, 100)
+        self.assertEqual(prober.connections, 2)
 
 
 if __name__ == "__main__":
