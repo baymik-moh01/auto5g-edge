@@ -18,8 +18,8 @@ The project combines:
 - Network slicing.
 - Quality of Service.
 
-Network slicing and differentiated QoS enforcement
-remain subsequent implementation objectives.
+Network slicing, differentiated QoS enforcement and live
+dashboard integration have been implemented and validated.
 
 ## 2. Phase 1 - Infrastructure
 
@@ -194,23 +194,26 @@ Edge Deployment and Service.
 
 | Baseline | Objective | Status |
 |---|---|---|
-| V1 | Telemetry connectivity and Edge integration | Functionally validated |
-| V2 | Independent Telemetry and Safety slices | Planned - Phase 7 |
-| V3 | Differentiated QoS enforcement | Planned - Phase 8 |
+| V1 | Baseline connectivity and Edge integration | Validated |
+| V2 | Independent Telemetry and Safety slices | Validated |
+| V3 | Differentiated QoS enforcement | Validated |
 
-Both logical application streams currently use
-the same baseline PDU session per vehicle.
+The final V3 configuration provides two PDU sessions
+per vehicle and differentiated QoS scheduling.
 
-## 11. Remaining project phases
+## 11. Final project status
 
 | Phase | Objective | Status |
 |---|---|---|
-| Phase 7 | Network slicing | Planned |
-| Phase 8 | QoS and performance evaluation | Planned |
-| Phase 9 | Final dashboard integration | Pending |
-
-The separate dashboard and QoS contributions
-require their own integration review.
+| Phase 1 | Infrastructure preparation | Completed |
+| Phase 2 | 5G Core configuration | Completed |
+| Phase 3 | Continuous Integration | Completed |
+| Phase 4 | GitOps deployment | Completed |
+| Phase 5 | RAN and UE integration | Completed |
+| Phase 6 | Edge and vehicle integration | Completed |
+| Phase 7 | Network slicing and QoS | Completed |
+| Phase 8 | Experimental performance evaluation | Completed |
+| Phase 9 | Final integration and demonstration | Functionally validated |
 
 ## 12. Documentation security
 
@@ -243,16 +246,25 @@ Remaining limitations include:
 
 - Single-node Kubernetes infrastructure.
 - In-memory Edge application state.
-- Single baseline PDU session per vehicle.
+- Simulated radio access and vehicles.
+- Validation limited to the tested UE counts.
 - Manual GitOps synchronization.
 - No established long-duration availability guarantee.
-- No validated differentiated network QoS.
+- No production-scale QoS or universal URLLC guarantee.
 
 Reliable QoS evaluation requires dedicated controlled
 experiments and explicit consideration of the
 laboratory infrastructure limitations.
 
-## Phase 8 — Performance Evaluation and QoS Validation
+## 14. Phase 7 — Network Slicing and QoS
+
+- [Technical report](reports/phase-7-report.md)
+- [Architecture](architecture/phase-7-slicing-qos.md)
+- [Validation results](phase-7-validation-results.md)
+- [Reproduction guide](phase-7-reproduction-guide.md)
+- [Recovery and incidents](integration/phase-7-recovery-and-incidents.md)
+
+## 15. Phase 8 — Performance Evaluation and QoS Validation
 
 - [Phase 8 report](reports/phase-8-report.md)
 - [Experimental validation results](phase-8-validation-results.md)
@@ -260,3 +272,21 @@ laboratory infrastructure limitations.
 - [Recovery and incidents](integration/phase-8-recovery-and-incidents.md)
 - [Experimental automation](../qos/automation/phase8/README.md)
 - [Experimental evidence](reports/phase-8-assets/)
+
+
+## 16. Phase 9 — Final Integration and Demonstration
+
+| Document | Description |
+|---|---|
+| [Technical report](reports/phase-9-report.md) | Final integration and system demonstration |
+| [Architecture](architecture/phase-9-final-integration.md) | Complete end-to-end architecture |
+| [Validation results](phase-9-validation-results.md) | Functional acceptance tests |
+| [Reproduction guide](phase-9-reproduction-guide.md) | Final demonstration procedure |
+| [Closure](phase-9-closure.md) | Final technical project status |
+| [Experimental evidence](reports/phase-9-assets/evidence/) | Raw validation results |
+
+The final experimental campaign consists of 21 main
+experiments and 9 dedicated TCP throughput experiments.
+
+The complete two-vehicle architecture was functionally
+validated on December 20, 2026.

@@ -52,3 +52,45 @@ defined in the contracts/ directory.
 Development is performed on feature branches.
 Changes are reviewed through pull requests.
 The main branch contains approved configurations.
+
+## Final Project Status
+
+The complete Auto5G Edge architecture was functionally
+validated on December 20, 2026.
+
+### Implemented capabilities
+
+- Kubernetes-based private 5G Core.
+- GitOps deployment through Argo CD.
+- Two independent network slices per vehicle.
+- Differentiated QoS enforcement.
+- Python-based autonomous vehicle simulation.
+- Edge-based collision risk detection.
+- Safety command execution and acknowledgements.
+- Live dashboard and stale-data detection.
+
+### Experimental validation
+
+- 21 main experimental runs.
+- 9 dedicated TCP throughput experiments.
+- Three repetitions per tested condition.
+- Controlled 10 Mbps experimental bottleneck.
+- Final end-to-end two-vehicle demonstration.
+
+The results apply to the controlled laboratory environment
+and do not establish production automotive safety
+certification or universal URLLC guarantees.
+
+### Final demonstration
+
+![Auto5G Edge demonstration](docs/reports/phase-9-assets/screenshots/02-collision-warning.png)
+
+## Documentation
+
+- [Complete documentation](docs/README.md)
+- [Final system architecture](docs/architecture/phase-9-final-integration.md)
+- [Performance evaluation](docs/reports/phase-8-report.md)
+- [Final integration report](docs/reports/phase-9-report.md)
+- [Final validation results](docs/phase-9-validation-results.md)
+- [Reproduction guide](docs/phase-9-reproduction-guide.md)
+- [Project closure](docs/phase-9-closure.md)
