@@ -1,0 +1,3 @@
+NAME          SYNC STATUS   HEALTH STATUS
+auto5g-edge   Synced        Healthy
+free5gc       Synced        Healthy
