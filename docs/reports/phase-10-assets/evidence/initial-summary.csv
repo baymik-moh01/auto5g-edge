@@ -1,0 +1,4 @@
+UE,PDU_sessions,UDP_offered_Mbps,valid_UDP_flows,UDP_received_Mbps,UDP_loss_pct,UDP_jitter_ms,Safety_RTT_mean_ms,Safety_RTT_P95_ms,Safety_ICMP_loss_pct,errors
+5,10,5,5,4.999,0.0,0.951,1.066,2.74,0.0,0
+10,20,10,10,9.673,3.246,1.482,1.59,4.31,0.0,0
+20,40,20,20,9.654,47.678,7.853,1.991,6.34,0.051,0

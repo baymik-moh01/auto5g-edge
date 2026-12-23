@@ -1,0 +1,140 @@
+Wed Dec 23 12:56:48 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          19Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          8Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                6m42s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                9m48s
+Wed Dec 23 12:56:54 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       119m         52Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          8Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                6m47s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                9m53s
+Wed Dec 23 12:56:59 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       119m         52Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          8Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                6m52s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                9m58s
+Wed Dec 23 12:57:04 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       119m         52Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          8Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                6m57s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:09 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       387m         165Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       313m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m3s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:15 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       387m         165Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       313m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m8s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:20 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       387m         165Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       313m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m13s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:25 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       390m         177Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       349m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m18s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:30 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       390m         177Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       349m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m24s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:36 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       390m         177Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       349m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m29s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:41 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       390m         177Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       335m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m34s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:46 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       390m         177Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       335m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m39s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:51 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       279m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m45s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:57:57 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       279m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m50s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                10m
+Wed Dec 23 12:58:02 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       279m         9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                7m55s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:07 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:12 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m6s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:18 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       301m         178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m11s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:23 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       22m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m16s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:28 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       22m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m21s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:33 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       22m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m26s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:38 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       13m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m32s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:44 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       13m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m37s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:49 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       13m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m42s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:54 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m47s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:58:59 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m53s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                11m
+Wed Dec 23 12:59:05 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       13m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                8m58s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                12m
+Wed Dec 23 12:59:10 UTC 2026
+free5gc-free5gc-smf-smf-68858674c5-d648v       14m          178Mi
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       11m          9Mi
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                9m3s
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                12m

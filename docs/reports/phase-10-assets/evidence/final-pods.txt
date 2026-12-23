@@ -1,0 +1,13 @@
+NAME                                           READY   STATUS    RESTARTS         AGE     IP            NODE      NOMINATED NODE   READINESS GATES
+free5gc-free5gc-amf-amf-85d6cb8dbf-k4xbw       1/1     Running   2 (61m ago)      3d18h   10.42.0.173   5g-core   <none>           <none>
+free5gc-free5gc-ausf-ausf-7d88978c59-czbs4     1/1     Running   17 (61m ago)     18d     10.42.0.172   5g-core   <none>           <none>
+free5gc-free5gc-chf-chf-ffdb69987-vx7zg        1/1     Running   15 (61m ago)     18d     10.42.0.161   5g-core   <none>           <none>
+free5gc-free5gc-nrf-nrf-69d5788f95-wv5rq       1/1     Running   20 (61m ago)     18d     10.42.0.174   5g-core   <none>           <none>
+free5gc-free5gc-nssf-nssf-f6778dc9b-4tqqf      1/1     Running   2 (61m ago)      3d18h   10.42.0.158   5g-core   <none>           <none>
+free5gc-free5gc-pcf-pcf-68ccc7b559-x2np4       1/1     Running   15 (61m ago)     18d     10.42.0.176   5g-core   <none>           <none>
+free5gc-free5gc-smf-smf-68858674c5-d648v       1/1     Running   0                23m     10.42.0.178   5g-core   <none>           <none>
+free5gc-free5gc-udm-udm-7cb7db6c55-gzg65       1/1     Running   15 (61m ago)     18d     10.42.0.162   5g-core   <none>           <none>
+free5gc-free5gc-udr-udr-7596d6955c-7lkqx       1/1     Running   15 (61m ago)     18d     10.42.0.156   5g-core   <none>           <none>
+free5gc-free5gc-upf-upf-6f9665c9f5-jqr8n       1/1     Running   0                26m     10.42.0.177   5g-core   <none>           <none>
+free5gc-free5gc-webui-webui-54bbcd9bd6-vh6ct   1/1     Running   20 (61m ago)     18d     10.42.0.157   5g-core   <none>           <none>
+mongodb-0                                      1/1     Running   15 (2d18h ago)   18d     10.42.0.175   5g-core   <none>           <none>

@@ -290,3 +290,10 @@ experiments and 9 dedicated TCP throughput experiments.
 
 The complete two-vehicle architecture was functionally
 validated on December 20, 2026.
+
+## Phase 10 — Scalability Extension
+
+- [Technical report](reports/phase-10-report.md)
+- [Validation results](phase-10-validation-results.md)
+- [Reproduction guide](phase-10-reproduction-guide.md)
+- [Recovery and incidents](integration/phase-10-recovery-and-incidents.md)
