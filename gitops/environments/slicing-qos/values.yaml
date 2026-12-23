@@ -53,3 +53,15 @@ free5gc-upf:
 
           echo "[QoS] V3 policy installed successfully"
         )
+
+# Phase 10 - SMF sizing for multi-UE experiments.
+# Validated with 20 UEs and 40 PDU sessions.
+free5gc-smf:
+  smf:
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi

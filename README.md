@@ -94,3 +94,18 @@ certification or universal URLLC guarantees.
 - [Final validation results](docs/phase-9-validation-results.md)
 - [Reproduction guide](docs/phase-9-reproduction-guide.md)
 - [Project closure](docs/phase-9-closure.md)
+
+## Phase 10 — Scalability Extension
+
+An additional scalability campaign was performed on December 23, 2026.
+
+- Up to 20 simulated UEs and 40 PDU sessions.
+- Nominal offered Telemetry load up to 20 Mbit/s.
+- Identification of an SMF memory resource limitation.
+- SMF resource resizing and UPF recovery.
+- Successful sixty-second twenty-UE stability retest.
+
+The results are limited to the tested virtualized environment
+and do not establish maximum capacity or long-term stability.
+
+See the [Phase 10 technical report](docs/reports/phase-10-report.md).

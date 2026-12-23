@@ -12,6 +12,7 @@ ENV = ROOT / "gitops/environments"
 
 CM = ("ConfigMap", "free5gc-free5gc-upf-upf-configmap")
 DEP = ("Deployment", "free5gc-free5gc-upf-upf")
+SMF = ("Deployment", "free5gc-free5gc-smf-smf")
 
 
 def render(*environments):
@@ -42,9 +43,54 @@ changed = {
     if v2[key] != v3[key]
 }
 
-assert changed == {CM, DEP}, changed
+assert changed == {CM, DEP, SMF}, changed
 
-print("PASS: Only UPF resources changed")
+print("PASS: Only expected UPF and SMF resources changed")
+
+# Phase 10: allow only the validated SMF resource resizing.
+old_smf = deepcopy(v2[SMF])
+new_smf = deepcopy(v3[SMF])
+
+
+def pop_smf_resources(deployment):
+    containers = deployment["spec"]["template"]["spec"]["containers"]
+
+    smf = [c for c in containers if c["name"] == "smf"]
+
+    assert len(smf) == 1
+
+    return smf[0].pop("resources")
+
+
+old_resources = pop_smf_resources(old_smf)
+new_resources = pop_smf_resources(new_smf)
+
+assert old_resources == {
+    "requests": {
+        "cpu": "100m",
+        "memory": "128Mi"
+    },
+    "limits": {
+        "cpu": "200m",
+        "memory": "256Mi"
+    }
+}
+
+assert new_resources == {
+    "requests": {
+        "cpu": "250m",
+        "memory": "512Mi"
+    },
+    "limits": {
+        "cpu": "1",
+        "memory": "1Gi"
+    }
+}
+
+assert old_smf == new_smf
+
+print("PASS: SMF resource sizing validated")
+print("PASS: All other SMF settings preserved")
 
 for resources, version in [(v1, "V1"), (v2, "V2")]:
     wrapper = resources[CM]["data"]["wrapper.sh"]
